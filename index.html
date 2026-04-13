@@ -1,0 +1,1389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Route Planner</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+    tailwind.config = {
+        theme: {
+            extend: {
+                colors: {
+                    border: 'hsl(214.3 31.8% 91.4%)',
+                    input: 'hsl(214.3 31.8% 91.4%)',
+                    ring: 'hsl(221.2 83.2% 53.3%)',
+                    background: 'hsl(0 0% 100%)',
+                    foreground: 'hsl(222.2 84% 4.9%)',
+                    primary: { DEFAULT: 'hsl(221.2 83.2% 53.3%)', foreground: 'hsl(210 40% 98%)' },
+                    secondary: { DEFAULT: 'hsl(210 40% 96.1%)', foreground: 'hsl(222.2 47.4% 11.2%)' },
+                    destructive: { DEFAULT: 'hsl(0 84.2% 60.2%)', foreground: 'hsl(210 40% 98%)' },
+                    muted: { DEFAULT: 'hsl(210 40% 96.1%)', foreground: 'hsl(215.4 16.3% 46.9%)' },
+                    accent: { DEFAULT: 'hsl(210 40% 96.1%)', foreground: 'hsl(222.2 47.4% 11.2%)' },
+                    card: { DEFAULT: 'hsl(0 0% 100%)', foreground: 'hsl(222.2 84% 4.9%)' },
+                },
+                borderRadius: {
+                    lg: '0.5rem', md: 'calc(0.5rem - 2px)', sm: 'calc(0.5rem - 4px)',
+                },
+                fontFamily: {
+                    sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+                },
+            },
+        },
+    }
+    </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <style>
+        /* Map markers & route edit (can't be done purely in Tailwind) */
+        .custom-marker {
+            width: 30px; height: 30px; border-radius: 50%; border: 3px solid #fff;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 12px; font-weight: 700; color: #fff;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+        }
+        .custom-marker.start { background: hsl(142 71% 29%); }
+        .custom-marker.end { background: hsl(0 84.2% 60.2%); }
+        .custom-marker.via { background: hsl(38 92% 50%); }
+
+        .route-edit-marker {
+            width: 16px; height: 16px; border-radius: 50%; background: #fff;
+            border: 3px solid hsl(221.2 83.2% 53.3%); cursor: grab;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+            transition: transform 0.15s, background 0.15s;
+        }
+        .route-edit-marker:hover { transform: scale(1.3); background: hsl(213 97% 95%); }
+
+        /* Grip dots for drag handle */
+        .grip-dot { width: 3px; height: 3px; background: currentColor; border-radius: 50%; }
+        .grip-row { display: flex; gap: 3px; margin: 1.5px 0; }
+
+        /* Toggle active state */
+        .toggle-option.active {
+            background: white; color: hsl(221.2 83.2% 53.3%);
+            border-color: transparent;
+            border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+        }
+
+        /* Day button active */
+        .day-btn.active {
+            background: hsl(221.2 83.2% 53.3%); color: white;
+        }
+
+        /* Schedule details visibility */
+        .schedule-details.visible { display: flex; }
+
+        /* Recurrence visibility */
+        .recurrence-config.visible { display: flex; }
+
+        /* Route info visibility */
+        .route-info.visible { display: block; }
+
+        /* Map click hint visibility */
+        .map-click-hint.active { display: flex; }
+
+        /* Route summary visibility */
+        .route-summary-overlay.visible { display: block; }
+
+        /* Drag states */
+        .waypoint-item.dragging { opacity: 0.4; }
+        .waypoint-item.drag-over { box-shadow: 0 -2px 0 0 hsl(221.2 83.2% 53.3%); }
+
+        /* Toast animation */
+        .toast.show { opacity: 1; }
+
+        /* Select chevron */
+        select.shadcn-select {
+            appearance: none; -webkit-appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+            background-repeat: no-repeat; background-position: right 12px center;
+        }
+
+        /* Pulse animation */
+        @keyframes pulse-icon { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+        .animate-pulse-icon { animation: pulse-icon 1.5s infinite; }
+
+        /* Switch */
+        .switch { position: relative; width: 40px; height: 22px; cursor: pointer; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider-track {
+            position: absolute; inset: 0; background: #d5d9e0;
+            border-radius: 22px; transition: 0.2s;
+        }
+        .slider-track:before {
+            content: ''; position: absolute; width: 16px; height: 16px;
+            left: 3px; bottom: 3px; background: #fff; border-radius: 50%;
+            transition: 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+        }
+        .switch input:checked + .slider-track { background: hsl(221.2 83.2% 53.3%); }
+        .switch input:checked + .slider-track:before { transform: translateX(18px); }
+
+        /* Scrollbar — hidden */
+        .sidebar-scroll::-webkit-scrollbar { display: none; }
+        .sidebar-scroll { -ms-overflow-style: none; scrollbar-width: none; }
+        #vehicleDropdown::-webkit-scrollbar { display: none; }
+
+        /* Responsive */
+        @media (max-width: 900px) {
+            body { flex-direction: column !important; }
+            .sidebar-panel { width: 100% !important; min-width: unset !important; max-height: 50vh; border-radius: 0 !important; }
+        }
+    </style>
+</head>
+<body class="flex h-screen bg-muted font-sans antialiased">
+
+<!-- Sidebar -->
+<div class="sidebar-panel sidebar-scroll w-[420px] min-w-[420px] bg-[#eef1f6] flex flex-col z-[1000] overflow-y-auto">
+
+    <!-- Header -->
+    <div class="px-5 pt-5 pb-2 flex items-center gap-3">
+        <div class="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
+            <i class="fas fa-route text-primary text-base"></i>
+        </div>
+        <h1 class="text-xl font-bold text-foreground tracking-tight">Route Planner</h1>
+    </div>
+
+    <!-- Scrollable card area -->
+    <div class="flex flex-col gap-3 px-4 py-3 flex-1">
+
+        <!-- Route Name card -->
+        <div class="bg-white rounded-2xl px-4 py-3.5">
+            <input id="routeName" type="text" placeholder="New Route"
+                class="w-full h-9 px-3 text-sm font-medium text-foreground bg-[#f4f6f9] rounded-xl outline-none transition-colors placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/20 border-0" />
+        </div>
+
+        <!-- Waypoints card -->
+        <div class="bg-white rounded-2xl px-4 py-4">
+            <div class="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+                <i class="fas fa-map-marker-alt text-primary text-[13px]"></i> Waypoints
+            </div>
+            <div class="min-h-[92px] flex flex-col" id="waypointContentArea">
+            <div class="waypoint-list flex flex-col gap-2" id="waypointList"></div>
+
+            <div class="mt-auto"></div>
+
+            <div class="flex gap-2 mt-2" id="pickOnMapRow">
+                <button onclick="openLocationSelect()"
+                    class="flex-1 inline-flex items-center justify-center gap-2 h-9 px-3 text-xs font-medium rounded-xl bg-[#f4f6f9] text-foreground hover:bg-[#e8ebf0] transition-colors">
+                    <i class="fas fa-list-ul"></i> Select Location
+                </button>
+                <button onclick="toggleMapClick()"
+                    class="flex-1 inline-flex items-center justify-center gap-2 h-9 px-3 text-xs font-medium rounded-xl bg-[#f4f6f9] text-foreground hover:bg-[#e8ebf0] transition-colors">
+                    <i class="fas fa-crosshairs"></i> Pick on Map
+                </button>
+            </div>
+
+            <!-- Location select hint -->
+            <div class="map-click-hint hidden items-center gap-2 px-3 py-2 bg-[#f4f6f9] rounded-xl text-xs text-foreground" id="locationSelectHint">
+                <i class="fas fa-list-ul"></i>
+                <select id="locationSelect" onchange="addFromSelect()"
+                    class="shadcn-select flex-1 h-8 pl-3 pr-8 text-xs bg-white rounded-lg outline-none text-foreground focus:ring-2 focus:ring-ring/20 border-0">
+                    <option value="">Select a location</option>
+                    <optgroup label="Major Cities">
+                        <option value="47.0105,28.8638">Chișinău</option>
+                        <option value="46.8427,29.6293">Bender (Tighina)</option>
+                        <option value="47.7628,27.9293">Bălți</option>
+                        <option value="46.3170,28.6581">Cahul</option>
+                        <option value="47.2547,28.4717">Hîncești</option>
+                    </optgroup>
+                    <optgroup label="Towns">
+                        <option value="47.3833,28.8167">Strășeni</option>
+                        <option value="46.9167,29.1500">Anenii Noi</option>
+                        <option value="47.1917,28.2747">Nisporeni</option>
+                        <option value="47.4917,28.3083">Călărași</option>
+                        <option value="47.6500,27.9167">Fălești</option>
+                        <option value="46.6833,29.9500">Comrat</option>
+                        <option value="47.0500,29.2333">Criuleni</option>
+                        <option value="47.1333,29.4000">Dubăsari</option>
+                        <option value="46.8333,28.2000">Cimișlia</option>
+                        <option value="48.1667,28.2000">Edineț</option>
+                        <option value="47.8833,28.5833">Florești</option>
+                        <option value="46.5500,28.1333">Leova</option>
+                        <option value="47.2167,28.6333">Ialoveni</option>
+                        <option value="48.0500,27.8000">Rîșcani</option>
+                        <option value="47.3500,29.0333">Orhei</option>
+                        <option value="47.5167,28.1333">Ungheni</option>
+                        <option value="48.1667,27.6000">Ocnița</option>
+                        <option value="46.4000,28.8167">Cantemir</option>
+                        <option value="46.5333,29.6333">Ceadîr-Lunga</option>
+                        <option value="48.2833,27.4667">Briceni</option>
+                        <option value="48.0500,28.8333">Soroca</option>
+                        <option value="47.6333,29.1333">Rezina</option>
+                        <option value="47.8500,29.4833">Camenca</option>
+                        <option value="46.9167,29.9333">Slobozia</option>
+                        <option value="46.8333,29.5000">Tiraspol</option>
+                        <option value="48.0500,29.1833">Drochia</option>
+                        <option value="47.3833,29.5000">Șoldănești</option>
+                    </optgroup>
+                    <optgroup label="Transport Hubs">
+                        <option value="46.9275,28.9312">Chișinău Airport</option>
+                        <option value="47.0230,28.8325">Chișinău Central Bus Station</option>
+                        <option value="47.0130,28.8520">Chișinău Train Station</option>
+                    </optgroup>
+                </select>
+                <button onclick="closeLocationSelect()" class="ml-auto inline-flex items-center h-7 px-2 text-xs font-medium rounded-lg bg-destructive/10 text-destructive hover:bg-destructive hover:text-destructive-foreground transition-colors">Cancel</button>
+            </div>
+
+            <!-- Map click hint -->
+            <div class="map-click-hint hidden items-center gap-2 px-3 py-2 bg-[#f4f6f9] rounded-xl text-xs text-foreground" id="mapClickHint">
+                <i class="fas fa-mouse-pointer animate-pulse-icon"></i>
+                <span>Click on the map to place a waypoint</span>
+                <button onclick="cancelMapClick()" class="ml-auto inline-flex items-center h-7 px-2 text-xs font-medium rounded-lg bg-destructive/10 text-destructive hover:bg-destructive hover:text-destructive-foreground transition-colors">Cancel</button>
+            </div>
+            </div>
+        </div>
+
+        <!-- Route Configuration card -->
+        <div class="bg-white rounded-2xl px-4 py-4">
+            <div class="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+                <i class="fas fa-cog text-primary text-[13px]"></i> Route Configuration
+            </div>
+
+            <div class="space-y-3">
+                <div>
+                    <div class="text-[11px] font-medium text-muted-foreground mb-1.5">Direction</div>
+                    <div class="toggle-group flex bg-[#f4f6f9] rounded-xl p-0.5" id="directionToggle">
+                        <div class="toggle-option active flex-1 py-2 px-3 text-center text-xs font-medium cursor-pointer border-2 border-transparent text-muted-foreground transition-all rounded-[10px]" data-value="one-way" onclick="setToggle('directionToggle', this)">
+                            <i class="fas fa-arrow-right"></i> One Way
+                        </div>
+                        <div class="toggle-option flex-1 py-2 px-3 text-center text-xs font-medium cursor-pointer border-2 border-transparent text-muted-foreground transition-all rounded-[10px]" data-value="two-way" onclick="setToggle('directionToggle', this)">
+                            <i class="fas fa-arrows-left-right"></i> Two Way
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="text-[11px] font-medium text-muted-foreground mb-1.5">Frequency</div>
+                    <div class="toggle-group flex bg-[#f4f6f9] rounded-xl p-0.5" id="frequencyToggle">
+                        <div class="toggle-option active flex-1 py-2 px-3 text-center text-xs font-medium cursor-pointer border-2 border-transparent text-muted-foreground transition-all rounded-[10px]" data-value="single" onclick="setToggle('frequencyToggle', this)">
+                            <i class="fas fa-1"></i> Single
+                        </div>
+                        <div class="toggle-option flex-1 py-2 px-3 text-center text-xs font-medium cursor-pointer border-2 border-transparent text-muted-foreground transition-all rounded-[10px]" data-value="recurrent" onclick="setToggle('frequencyToggle', this)">
+                            <i class="fas fa-repeat"></i> Recurrent
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="text-[11px] font-medium text-muted-foreground mb-1.5">Follow route exactly</div>
+                    <div class="toggle-group flex bg-[#f4f6f9] rounded-xl p-0.5" id="followRouteToggle">
+                        <div class="toggle-option active flex-1 py-2 px-3 text-center text-xs font-medium cursor-pointer border-2 border-transparent text-muted-foreground transition-all rounded-[10px]" data-value="on" onclick="setToggle('followRouteToggle', this)">
+                            <i class="fas fa-route"></i> On
+                        </div>
+                        <div class="toggle-option flex-1 py-2 px-3 text-center text-xs font-medium cursor-pointer border-2 border-transparent text-muted-foreground transition-all rounded-[10px]" data-value="off" onclick="setToggle('followRouteToggle', this)">
+                            <i class="fas fa-shuffle"></i> Off
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="recurrence-config hidden flex-col gap-2 mt-3" id="recurrenceConfig">
+                <div class="text-[11px] font-medium text-muted-foreground">Repeat on</div>
+                <div class="day-picker flex gap-1">
+                    <button class="day-btn active w-[34px] h-[34px] rounded-lg bg-[#f4f6f9] text-[11px] font-semibold text-muted-foreground cursor-pointer transition-all border-0" data-day="Mon" onclick="toggleDay(this)">Mo</button>
+                    <button class="day-btn w-[34px] h-[34px] rounded-lg bg-[#f4f6f9] text-[11px] font-semibold text-muted-foreground cursor-pointer transition-all border-0" data-day="Tue" onclick="toggleDay(this)">Tu</button>
+                    <button class="day-btn active w-[34px] h-[34px] rounded-lg bg-[#f4f6f9] text-[11px] font-semibold text-muted-foreground cursor-pointer transition-all border-0" data-day="Wed" onclick="toggleDay(this)">We</button>
+                    <button class="day-btn w-[34px] h-[34px] rounded-lg bg-[#f4f6f9] text-[11px] font-semibold text-muted-foreground cursor-pointer transition-all border-0" data-day="Thu" onclick="toggleDay(this)">Th</button>
+                    <button class="day-btn active w-[34px] h-[34px] rounded-lg bg-[#f4f6f9] text-[11px] font-semibold text-muted-foreground cursor-pointer transition-all border-0" data-day="Fri" onclick="toggleDay(this)">Fr</button>
+                    <button class="day-btn w-[34px] h-[34px] rounded-lg bg-[#f4f6f9] text-[11px] font-semibold text-muted-foreground cursor-pointer transition-all border-0" data-day="Sat" onclick="toggleDay(this)">Sa</button>
+                    <button class="day-btn w-[34px] h-[34px] rounded-lg bg-[#f4f6f9] text-[11px] font-semibold text-muted-foreground cursor-pointer transition-all border-0" data-day="Sun" onclick="toggleDay(this)">Su</button>
+                </div>
+            </div>
+
+            <div class="route-info hidden mt-3 p-3 bg-[#f4f6f9] rounded-xl" id="routeInfo">
+                <div class="flex justify-between mb-1">
+                    <span class="route-info-label text-xs text-muted-foreground">Distance</span>
+                    <span class="route-info-value text-xs font-semibold text-foreground" id="routeDistance">--</span>
+                </div>
+                <div class="flex justify-between">
+                    <span class="route-info-label text-xs text-muted-foreground">Est. Duration</span>
+                    <span class="route-info-value text-xs font-semibold text-foreground" id="routeDuration">--</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Vehicles card -->
+        <div class="bg-white rounded-2xl px-4 py-4">
+            <div class="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+                <i class="fas fa-car text-primary text-[13px]"></i> Vehicles
+            </div>
+            <!-- Selected vehicles chips -->
+            <div class="flex flex-wrap gap-1.5 mb-2" id="vehicleChips"></div>
+            <!-- Combobox -->
+            <div class="relative" id="vehicleCombobox">
+                <input id="vehicleSearch" type="text" placeholder="Search or select vehicles..."
+                    class="w-full h-9 pl-3 pr-8 text-sm bg-[#f4f6f9] rounded-xl outline-none text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/20 border-0"
+                    onfocus="openVehicleDropdown()" oninput="filterVehicles()" autocomplete="off" />
+                <i class="fas fa-chevron-down absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground text-[10px] pointer-events-none"></i>
+                <div id="vehicleDropdown" class="hidden absolute left-0 right-0 top-full mt-1 bg-white border-0 rounded-xl shadow-lg z-50 max-h-[200px] overflow-y-auto" style="-ms-overflow-style:none;scrollbar-width:none;"></div>
+            </div>
+        </div>
+
+        <!-- Schedule card -->
+        <div class="bg-white rounded-2xl px-4 py-4">
+            <div class="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+                <i class="fas fa-clock text-primary text-[13px]"></i> Schedule
+            </div>
+            <div class="flex items-center gap-2.5">
+                <label class="switch">
+                    <input type="checkbox" id="scheduleEnabled" onchange="toggleSchedule()">
+                    <span class="slider-track"></span>
+                </label>
+                <span class="text-sm text-foreground">Enable Schedule</span>
+            </div>
+            <div class="schedule-details hidden flex-col gap-2.5 mt-3 p-3 bg-[#f4f6f9] rounded-xl" id="scheduleDetails">
+                <div class="stop-schedule-list flex flex-col gap-2" id="stopScheduleList">
+                    <div class="text-xs text-muted-foreground text-center py-2">Add waypoints to configure schedule</div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Actions -->
+    <div class="sticky bottom-0 px-4 py-3 bg-[#eef1f6] flex gap-2">
+        <button onclick="clearAll()"
+            class="flex-1 inline-flex items-center justify-center gap-2 h-11 px-4 text-sm font-medium rounded-2xl bg-white text-foreground hover:bg-[#f4f6f9] transition-colors">
+            Cancel
+        </button>
+        <button onclick="saveRoute()"
+            class="flex-1 inline-flex items-center justify-center gap-2 h-11 px-4 text-sm font-medium rounded-2xl bg-primary text-primary-foreground hover:bg-primary/90 transition-colors">
+            <i class="fas fa-check"></i> Save
+        </button>
+    </div>
+</div>
+
+<!-- Map -->
+<div class="flex-1 relative">
+    <div id="map" class="w-full h-full"></div>
+    <div class="route-summary-overlay hidden absolute top-3 right-3 bg-card rounded-xl p-4 shadow-lg border border-border z-[1000] min-w-[220px]" id="routeSummary">
+        <h3 class="text-sm font-semibold text-foreground mb-2 flex items-center gap-1.5">
+            <i class="fas fa-info-circle text-primary"></i>
+            <span id="summaryTitle">Route Summary</span>
+        </h3>
+        <div id="summaryContent"></div>
+    </div>
+</div>
+
+<!-- Toast -->
+<div class="toast fixed bottom-6 left-1/2 -translate-x-1/2 bg-foreground text-background px-6 py-3 rounded-lg text-sm z-[10000] opacity-0 transition-opacity pointer-events-none shadow-lg" id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ========== State ==========
+const state = {
+    waypoints: [],
+    vehicles: [],
+    direction: 'one-way',
+    frequency: 'single',
+    recurrenceDays: ['Mon', 'Wed', 'Fri'],
+    scheduleEnabled: false,
+    stopSchedules: {},
+    followRoute: true,
+    mapClickMode: false,
+    routeEditPoints: [],
+    routeEditMarkers: [],
+    hitLayers: [],
+    routeLayer: null,
+    returnRouteLayer: null,
+    markers: {},
+};
+
+let nextWpId = 1;
+let nextVehicleId = 1;
+const dragState = { dragIndex: -1 };
+
+// ========== Sanitization helpers ==========
+function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.textContent;
+}
+
+function createEl(tag, attrs, children) {
+    const el = document.createElement(tag);
+    if (attrs) {
+        Object.entries(attrs).forEach(function(entry) {
+            const key = entry[0];
+            const val = entry[1];
+            if (key === 'className') el.className = val;
+            else if (key === 'textContent') el.textContent = val;
+            else if (key.startsWith('on')) el.addEventListener(key.slice(2).toLowerCase(), val);
+            else el.setAttribute(key, val);
+        });
+    }
+    if (children) {
+        (Array.isArray(children) ? children : [children]).forEach(function(c) {
+            if (typeof c === 'string') el.appendChild(document.createTextNode(c));
+            else if (c) el.appendChild(c);
+        });
+    }
+    return el;
+}
+
+// ========== Map Setup ==========
+const map = L.map('map', { zoomControl: true }).setView([47.01, 28.86], 8);
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://openstreetmap.org">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/">CARTO</a>'
+}).addTo(map);
+
+const moldovaBounds = L.latLngBounds([45.4, 26.6], [48.5, 30.2]);
+
+map.on('click', function(e) {
+    if (!state.mapClickMode) return;
+    const lat = e.latlng.lat;
+    const lng = e.latlng.lng;
+    if (!moldovaBounds.contains(e.latlng)) {
+        showToast('Please click within Moldova boundaries');
+        return;
+    }
+    addWaypoint(lat, lng, 'Custom Point (' + lat.toFixed(4) + ', ' + lng.toFixed(4) + ')');
+    cancelMapClick();
+});
+
+// ========== Waypoint Management ==========
+function addWaypoint(lat, lng, name) {
+    var id = nextWpId++;
+    var wp = { id: id, lat: parseFloat(lat), lng: parseFloat(lng), name: name, type: 'via' };
+    if (state.waypoints.length >= 2) {
+        var bestIdx = findBestInsertionIndex(wp);
+        state.waypoints.splice(bestIdx, 0, wp);
+    } else {
+        state.waypoints.push(wp);
+    }
+    recalcWaypointTypes();
+    renderWaypoints();
+    updateMarkers();
+    updateStopSchedules();
+    if (state.waypoints.length >= 2) {
+        calculateRoute();
+    }
+}
+
+function findBestInsertionIndex(wp) {
+    var bestIdx = state.waypoints.length - 1;
+    var bestCost = Infinity;
+    for (var i = 0; i < state.waypoints.length - 1; i++) {
+        var a = state.waypoints[i];
+        var b = state.waypoints[i + 1];
+        var dAB = haversine(a.lat, a.lng, b.lat, b.lng);
+        var dAW = haversine(a.lat, a.lng, wp.lat, wp.lng);
+        var dWB = haversine(wp.lat, wp.lng, b.lat, b.lng);
+        var cost = (dAW + dWB) - dAB;
+        if (cost < bestCost) { bestCost = cost; bestIdx = i + 1; }
+    }
+    return bestIdx;
+}
+
+function haversine(lat1, lng1, lat2, lng2) {
+    var R = 6371;
+    var dLat = (lat2 - lat1) * Math.PI / 180;
+    var dLng = (lng2 - lng1) * Math.PI / 180;
+    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+        Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function recalcWaypointTypes() {
+    state.waypoints.forEach(function(wp, i) {
+        if (i === 0) wp.type = 'start';
+        else if (i === state.waypoints.length - 1) wp.type = 'end';
+        else wp.type = 'via';
+    });
+}
+
+function removeWaypoint(id) {
+    state.waypoints = state.waypoints.filter(function(w) { return w.id !== id; });
+    delete state.stopSchedules[id];
+    recalcWaypointTypes();
+    renderWaypoints();
+    updateMarkers();
+    updateStopSchedules();
+    if (state.waypoints.length >= 2) { calculateRoute(); } else { clearRoute(); }
+}
+
+function moveWaypoint(id, dir) {
+    const idx = state.waypoints.findIndex(function(w) { return w.id === id; });
+    const newIdx = idx + dir;
+    if (newIdx < 0 || newIdx >= state.waypoints.length) return;
+    const tmp = state.waypoints[idx];
+    state.waypoints[idx] = state.waypoints[newIdx];
+    state.waypoints[newIdx] = tmp;
+    recalcWaypointTypes();
+    renderWaypoints();
+    updateMarkers();
+    updateStopSchedules();
+}
+
+function renderWaypoints() {
+    const list = document.getElementById('waypointList');
+    list.replaceChildren();
+
+    if (state.waypoints.length === 0) {
+        list.appendChild(createEl('div', {
+            className: 'text-xs text-muted-foreground text-center pt-3',
+            textContent: 'No waypoints added. Select a location or click on the map.'
+        }));
+        return;
+    }
+
+    var wpIconColors = { start: 'bg-green-600', end: 'bg-destructive', via: 'bg-amber-500' };
+
+    state.waypoints.forEach(function(wp, i) {
+        const iconLabel = wp.type === 'start' ? 'A' : wp.type === 'end' ? 'B' : String(i);
+        const typeLabel = wp.type === 'start' ? 'Start' : wp.type === 'end' ? 'Finish' : 'Stop ' + i;
+
+        const item = createEl('div', {
+            className: 'waypoint-item flex items-center gap-2 px-3 py-2 bg-[#f4f6f9] rounded-xl hover:bg-[#e8ebf0] transition-all select-none',
+            draggable: 'true'
+        });
+        item.dataset.index = String(i);
+
+        // Drag handle
+        const handle = createEl('div', { className: 'flex flex-col items-center justify-center w-4 shrink-0 cursor-grab active:cursor-grabbing text-muted-foreground/40 hover:text-muted-foreground transition-colors', title: 'Drag to reorder' });
+        for (var r = 0; r < 3; r++) {
+            var row = createEl('div', { className: 'grip-row' });
+            row.appendChild(createEl('div', { className: 'grip-dot' }));
+            row.appendChild(createEl('div', { className: 'grip-dot' }));
+            handle.appendChild(row);
+        }
+
+        const icon = createEl('div', { className: 'w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0 ' + wpIconColors[wp.type], textContent: iconLabel });
+
+        var nameEl = createEl('div', { className: 'text-sm text-foreground truncate cursor-default', textContent: wp.name, title: 'Double-click to edit' });
+        nameEl.addEventListener('dblclick', (function(waypoint, nameDiv) {
+            return function(e) {
+                e.stopPropagation();
+                var input = createEl('input', {
+                    className: 'text-sm text-foreground border border-ring rounded px-1.5 py-0.5 outline-none w-full bg-background ring-2 ring-ring/20',
+                    type: 'text', value: waypoint.name
+                });
+                nameDiv.replaceWith(input);
+                input.focus();
+                input.select();
+                function commitEdit() {
+                    var newName = input.value.trim();
+                    if (newName) waypoint.name = newName;
+                    renderWaypoints();
+                    updateMarkers();
+                }
+                input.addEventListener('blur', commitEdit);
+                input.addEventListener('keydown', function(ke) {
+                    if (ke.key === 'Enter') { ke.preventDefault(); input.blur(); }
+                    if (ke.key === 'Escape') { input.value = waypoint.name; input.blur(); }
+                });
+                input.addEventListener('mousedown', function(me) { me.stopPropagation(); });
+            };
+        })(wp, nameEl));
+
+        const content = createEl('div', { className: 'flex-1 min-w-0' }, [
+            createEl('div', { className: 'text-[10px] uppercase text-muted-foreground font-semibold', textContent: typeLabel }),
+            nameEl,
+            createEl('div', { className: 'text-[10px] text-muted-foreground', textContent: wp.lat.toFixed(4) + ', ' + wp.lng.toFixed(4) }),
+        ]);
+
+        const removeBtn = createEl('button', {
+            className: 'w-6 h-6 flex items-center justify-center rounded text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors text-xs',
+            title: 'Remove'
+        });
+        removeBtn.appendChild(createEl('i', { className: 'fas fa-times' }));
+        removeBtn.addEventListener('click', (function(id) { return function() { removeWaypoint(id); }; })(wp.id));
+
+        // Drag events
+        var canDrag = false;
+        handle.addEventListener('mousedown', function() { canDrag = true; });
+        handle.addEventListener('touchstart', function() { canDrag = true; }, { passive: true });
+
+        item.addEventListener('dragstart', function(e) {
+            if (!canDrag) { e.preventDefault(); return; }
+            dragState.dragIndex = parseInt(this.dataset.index);
+            this.classList.add('dragging');
+            e.dataTransfer.effectAllowed = 'move';
+        });
+        item.addEventListener('dragend', function() {
+            canDrag = false;
+            this.classList.remove('dragging');
+            list.querySelectorAll('.waypoint-item').forEach(function(el) { el.classList.remove('drag-over'); });
+        });
+        item.addEventListener('dragover', function(e) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            list.querySelectorAll('.waypoint-item').forEach(function(el) { el.classList.remove('drag-over'); });
+            this.classList.add('drag-over');
+        });
+        item.addEventListener('dragleave', function() { this.classList.remove('drag-over'); });
+        item.addEventListener('drop', function(e) {
+            e.preventDefault();
+            this.classList.remove('drag-over');
+            var fromIdx = dragState.dragIndex;
+            var toIdx = parseInt(this.dataset.index);
+            if (fromIdx === toIdx) return;
+            var moved = state.waypoints.splice(fromIdx, 1)[0];
+            state.waypoints.splice(toIdx, 0, moved);
+            recalcWaypointTypes();
+            renderWaypoints();
+            updateMarkers();
+            updateStopSchedules();
+            if (state.waypoints.length >= 2) calculateRoute();
+        });
+
+        item.appendChild(handle);
+        item.appendChild(icon);
+        item.appendChild(content);
+        item.appendChild(removeBtn);
+        list.appendChild(item);
+    });
+}
+
+// ========== Markers ==========
+function createMarkerIcon(type, label) {
+    return L.divIcon({
+        className: '',
+        html: '<div class="custom-marker ' + escapeHtml(type) + '">' + escapeHtml(String(label)) + '</div>',
+        iconSize: [30, 30],
+        iconAnchor: [15, 15],
+    });
+}
+
+function updateMarkers() {
+    Object.values(state.markers).forEach(function(m) { map.removeLayer(m); });
+    state.markers = {};
+    state.waypoints.forEach(function(wp, i) {
+        const label = wp.type === 'start' ? 'A' : wp.type === 'end' ? 'B' : i;
+        const marker = L.marker([wp.lat, wp.lng], {
+            icon: createMarkerIcon(wp.type, label),
+            draggable: true,
+            zIndexOffset: wp.type === 'start' ? 1000 : wp.type === 'end' ? 900 : 500,
+        }).addTo(map);
+        marker.bindPopup('<b>' + escapeHtml(wp.name) + '</b><br>' + escapeHtml(wp.type.toUpperCase()) + '<br>' + wp.lat.toFixed(4) + ', ' + wp.lng.toFixed(4));
+        marker.on('dragend', (function(waypoint) {
+            return function(e) {
+                const pos = e.target.getLatLng();
+                waypoint.lat = pos.lat;
+                waypoint.lng = pos.lng;
+                waypoint.name = 'Custom Point (' + pos.lat.toFixed(4) + ', ' + pos.lng.toFixed(4) + ')';
+                renderWaypoints();
+                updateStopSchedules();
+                if (state.routeLayer) calculateRoute();
+            };
+        })(wp));
+        state.markers[wp.id] = marker;
+    });
+    if (state.waypoints.length > 0) {
+        const group = L.featureGroup(Object.values(state.markers));
+        map.fitBounds(group.getBounds().pad(0.2));
+    }
+}
+
+// ========== Location Select ==========
+function openLocationSelect() {
+    var hint = document.getElementById('locationSelectHint');
+    var isVisible = hint.classList.contains('active');
+    if (isVisible) { closeLocationSelect(); }
+    else {
+        hint.classList.remove('hidden');
+        hint.classList.add('active');
+        document.getElementById('pickOnMapRow').style.display = 'none';
+        var sel = document.getElementById('locationSelect');
+        try { sel.showPicker(); } catch(e) { sel.focus(); }
+    }
+}
+
+function closeLocationSelect() {
+    var hint = document.getElementById('locationSelectHint');
+    hint.classList.remove('active');
+    hint.classList.add('hidden');
+    document.getElementById('pickOnMapRow').style.display = '';
+    document.getElementById('locationSelect').value = '';
+}
+
+function addFromSelect() {
+    var sel = document.getElementById('locationSelect');
+    if (!sel.value) return;
+    var parts = sel.value.split(',');
+    addWaypoint(parts[0], parts[1], sel.options[sel.selectedIndex].text);
+    sel.value = '';
+    closeLocationSelect();
+}
+
+// ========== Map Click Mode ==========
+function toggleMapClick() {
+    state.mapClickMode = !state.mapClickMode;
+    document.getElementById('mapClickHint').classList.toggle('active', state.mapClickMode);
+    document.getElementById('pickOnMapRow').style.display = state.mapClickMode ? 'none' : '';
+    document.getElementById('map').style.cursor = state.mapClickMode ? 'crosshair' : '';
+    setRouteInteractive(!state.mapClickMode);
+}
+function cancelMapClick() {
+    state.mapClickMode = false;
+    document.getElementById('mapClickHint').classList.remove('active');
+    document.getElementById('pickOnMapRow').style.display = '';
+    document.getElementById('map').style.cursor = '';
+    setRouteInteractive(true);
+}
+
+function setRouteInteractive(interactive) {
+    var val = interactive ? '' : 'none';
+    state.hitLayers.forEach(function(layer) {
+        layer.eachLayer(function(l) { if (l.getElement) { var el = l.getElement(); if (el) el.style.pointerEvents = val; } });
+    });
+    if (state.routeLayer) {
+        state.routeLayer.eachLayer(function(l) { if (l.getElement) { var el = l.getElement(); if (el) el.style.pointerEvents = val; } });
+    }
+}
+
+// ========== Toggle Controls ==========
+function setToggle(groupId, el) {
+    var group = document.getElementById(groupId);
+    group.querySelectorAll('.toggle-option').forEach(function(o) { o.classList.remove('active'); });
+    el.classList.add('active');
+    if (groupId === 'directionToggle') { state._prevDirection = state.direction; state.direction = el.dataset.value; if (state.routeLayer) calculateRoute(); if (state.scheduleEnabled) updateStopSchedules(); state._prevDirection = null; }
+    if (groupId === 'frequencyToggle') { state.frequency = el.dataset.value; document.getElementById('recurrenceConfig').classList.toggle('visible', state.frequency === 'recurrent'); }
+    if (groupId === 'followRouteToggle') { state.followRoute = el.dataset.value === 'on'; if (state.routeLayer) updateRouteStyle(); }
+}
+
+function toggleDay(btn) {
+    btn.classList.toggle('active');
+    state.recurrenceDays = [];
+    document.querySelectorAll('.day-btn.active').forEach(function(b) { state.recurrenceDays.push(b.dataset.day); });
+}
+
+// ========== Vehicles ==========
+var availableVehicles = [
+    { id: 'v1', type: 'bus', plate: 'MDA 101', name: 'Mercedes Sprinter MDA101' },
+    { id: 'v2', type: 'bus', plate: 'KLR 202', name: 'Volvo 7900 KLR202' },
+    { id: 'v3', type: 'bus', plate: 'BNT 303', name: 'MAN Lion\'s City BNT303' },
+    { id: 'v4', type: 'minibus', plate: 'PRX 404', name: 'Ford Transit PRX404' },
+    { id: 'v5', type: 'car', plate: 'GHJ 505', name: 'Toyota Corolla GHJ505' },
+    { id: 'v6', type: 'trolley', plate: 'TRL 606', name: 'Škoda 24Tr TRL606' },
+    { id: 'v7', type: 'bus', plate: 'VLN 707', name: 'Irisbus Citelis VLN707' },
+    { id: 'v8', type: 'car', plate: 'QWE 808', name: 'Dacia Logan QWE808' },
+    { id: 'v9', type: 'minibus', plate: 'RTY 909', name: 'Mercedes Vito RTY909' },
+    { id: 'v10', type: 'bus', plate: 'UIO 110', name: 'Solaris Urbino UIO110' },
+    { id: 'v11', type: 'car', plate: 'ASD 211', name: 'Volkswagen Passat ASD211' },
+    { id: 'v12', type: 'trolley', plate: 'FGH 312', name: 'BKM 321 FGH312' },
+    { id: 'v13', type: 'minibus', plate: 'JKL 413', name: 'Iveco Daily JKL413' },
+    { id: 'v14', type: 'car', plate: 'ZXC 514', name: 'Renault Megane ZXC514' },
+    { id: 'v15', type: 'bus', plate: 'VBN 615', name: 'MAZ 203 VBN615' },
+    { id: 'v16', type: 'car', plate: 'MNB 716', name: 'Skoda Octavia MNB716' },
+    { id: 'v17', type: 'minibus', plate: 'PLK 817', name: 'Peugeot Boxer PLK817' },
+    { id: 'v18', type: 'bus', plate: 'OIU 918', name: 'Neoplan Cityliner OIU918' },
+    { id: 'v19', type: 'trolley', plate: 'YTR 119', name: 'Belkommunmash 420 YTR119' },
+    { id: 'v20', type: 'car', plate: 'EWQ 220', name: 'Hyundai Tucson EWQ220' },
+];
+
+var vehicleDropdownOpen = false;
+
+function toggleVehicle(vehicleId) {
+    var idx = state.vehicles.findIndex(function(v) { return v.id === vehicleId; });
+    if (idx >= 0) {
+        state.vehicles.splice(idx, 1);
+    } else {
+        var veh = availableVehicles.find(function(v) { return v.id === vehicleId; });
+        if (veh) state.vehicles.push(Object.assign({}, veh));
+    }
+    renderVehicleChips();
+    renderVehicleDropdown();
+    updateSummaryVehicles();
+}
+
+function removeVehicle(id) {
+    state.vehicles = state.vehicles.filter(function(v) { return v.id !== id; });
+    renderVehicleChips();
+    renderVehicleDropdown();
+    updateSummaryVehicles();
+}
+
+function updateSummaryVehicles() {
+    var el = document.getElementById('summaryVehicleCount');
+    if (el) el.textContent = state.vehicles.length;
+}
+
+function renderVehicleChips() {
+    var container = document.getElementById('vehicleChips');
+    container.replaceChildren();
+    if (state.vehicles.length === 0) {
+        container.appendChild(createEl('div', { className: 'text-xs text-muted-foreground py-1', textContent: 'No vehicles attached' }));
+        return;
+    }
+    var iconMap = { car: 'fa-car', bus: 'fa-bus', trolley: 'fa-bus', minibus: 'fa-van-shuttle' };
+    state.vehicles.forEach(function(v) {
+        var chip = createEl('div', { className: 'inline-flex items-center gap-1.5 h-7 pl-2 pr-1 bg-[#f4f6f9] rounded-lg text-xs font-medium text-foreground' });
+        chip.appendChild(createEl('i', { className: 'fas ' + (iconMap[v.type] || 'fa-car') + ' text-muted-foreground text-[10px]' }));
+        chip.appendChild(createEl('span', { textContent: v.name }));
+        var removeBtn = createEl('button', { className: 'w-5 h-5 flex items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive text-muted-foreground transition-colors text-[10px]' });
+        removeBtn.appendChild(createEl('i', { className: 'fas fa-times' }));
+        removeBtn.addEventListener('click', (function(vid) { return function(e) { e.stopPropagation(); removeVehicle(vid); }; })(v.id));
+        chip.appendChild(removeBtn);
+        container.appendChild(chip);
+    });
+}
+
+function openVehicleDropdown() {
+    vehicleDropdownOpen = true;
+    renderVehicleDropdown();
+    document.getElementById('vehicleDropdown').classList.remove('hidden');
+}
+
+function closeVehicleDropdown() {
+    vehicleDropdownOpen = false;
+    document.getElementById('vehicleDropdown').classList.add('hidden');
+}
+
+function filterVehicles() {
+    renderVehicleDropdown();
+    document.getElementById('vehicleDropdown').classList.remove('hidden');
+}
+
+function renderVehicleDropdown() {
+    var dropdown = document.getElementById('vehicleDropdown');
+    dropdown.replaceChildren();
+    var query = document.getElementById('vehicleSearch').value.toLowerCase().trim();
+    var iconMap = { car: 'fa-car', bus: 'fa-bus', trolley: 'fa-bus', minibus: 'fa-van-shuttle' };
+    var typeLabels = { car: 'Car', bus: 'Bus', trolley: 'Trolleybus', minibus: 'Minibus' };
+    var filtered = availableVehicles.filter(function(v) {
+        if (!query) return true;
+        return v.name.toLowerCase().indexOf(query) >= 0 || v.plate.toLowerCase().indexOf(query) >= 0 || typeLabels[v.type].toLowerCase().indexOf(query) >= 0;
+    });
+    if (filtered.length === 0) {
+        dropdown.appendChild(createEl('div', { className: 'px-3 py-2 text-xs text-muted-foreground', textContent: 'No vehicles found' }));
+        return;
+    }
+    filtered.forEach(function(v) {
+        var isSelected = state.vehicles.some(function(sv) { return sv.id === v.id; });
+        var item = createEl('div', { className: 'flex items-center gap-2 px-3 py-2 text-xs cursor-pointer hover:bg-muted transition-colors ' + (isSelected ? 'bg-primary/5' : '') });
+        item.appendChild(createEl('i', { className: 'fas ' + iconMap[v.type] + ' text-muted-foreground text-[11px] w-4 text-center' }));
+        var info = createEl('div', { className: 'flex-1' }, [
+            createEl('span', { className: 'font-medium text-foreground', textContent: v.name }),
+        ]);
+        item.appendChild(info);
+        if (isSelected) {
+            item.appendChild(createEl('i', { className: 'fas fa-check text-primary text-[11px]' }));
+        }
+        item.addEventListener('click', (function(vid) { return function() { toggleVehicle(vid); document.getElementById('vehicleSearch').value = ''; }; })(v.id));
+        dropdown.appendChild(item);
+    });
+}
+
+// Close dropdown on outside click
+document.addEventListener('click', function(e) {
+    var combobox = document.getElementById('vehicleCombobox');
+    if (combobox && !combobox.contains(e.target)) {
+        closeVehicleDropdown();
+    }
+});
+
+function renderVehicles() { renderVehicleChips(); }
+
+// ========== Schedule ==========
+function toggleSchedule() {
+    state.scheduleEnabled = document.getElementById('scheduleEnabled').checked;
+    document.getElementById('scheduleDetails').classList.toggle('visible', state.scheduleEnabled);
+    if (state.scheduleEnabled) updateStopSchedules();
+}
+
+function updateStopSchedules() {
+    const list = document.getElementById('stopScheduleList');
+    list.replaceChildren();
+    if (state.waypoints.length === 0) {
+        list.appendChild(createEl('div', { className: 'text-xs text-muted-foreground text-center py-2', textContent: 'Add waypoints to configure schedule' }));
+        return;
+    }
+    state.waypoints.forEach(function(wp, i) {
+        if (!state.stopSchedules[wp.id]) {
+            state.stopSchedules[wp.id] = [{ from: String(8 + i).padStart(2, '0') + ':00', to: String(8 + i).padStart(2, '0') + ':30' }];
+        }
+        // Migrate old format { from, to } to array
+        if (!Array.isArray(state.stopSchedules[wp.id])) {
+            state.stopSchedules[wp.id] = [state.stopSchedules[wp.id]];
+        }
+        // Two-way: ensure at least 2 slots
+        if (state.direction === 'two-way' && state.stopSchedules[wp.id].length < 2) {
+            var first = state.stopSchedules[wp.id][0];
+            var retH = Math.min(23, parseInt(first.from.split(':')[0]) + 4);
+            var retM = first.from.split(':')[1];
+            var retToH = Math.min(23, parseInt(first.to.split(':')[0]) + 4);
+            var retToM = first.to.split(':')[1];
+            state.stopSchedules[wp.id].push({ from: String(retH).padStart(2, '0') + ':' + retM, to: String(retToH).padStart(2, '0') + ':' + retToM });
+        }
+        // One-way: when switching from two-way, strip return slots (every 2nd slot)
+        if (state.direction === 'one-way' && state._prevDirection === 'two-way' && state.stopSchedules[wp.id].length > 1) {
+            var outbound = [];
+            for (var si = 0; si < state.stopSchedules[wp.id].length; si += 2) {
+                outbound.push(state.stopSchedules[wp.id][si]);
+            }
+            state.stopSchedules[wp.id] = outbound;
+        }
+        var slots = state.stopSchedules[wp.id];
+
+        var item = createEl('div', { className: 'flex flex-col gap-1.5 px-2.5 py-2 bg-white rounded-xl' });
+
+        // Header row: name + add button
+        var header = createEl('div', { className: 'flex items-center gap-2' });
+        var dotColor = wp.type === 'start' ? '\uD83D\uDFE2' : wp.type === 'end' ? '\uD83D\uDD34' : '\uD83D\uDFE1';
+        var nameEl = createEl('div', { className: 'flex-1 text-xs font-medium text-foreground', textContent: dotColor + ' ' + wp.name });
+        var addBtn = createEl('button', { className: 'w-5 h-5 flex items-center justify-center rounded text-muted-foreground hover:bg-primary/10 hover:text-primary transition-colors text-[10px]', title: 'Add time slot' });
+        addBtn.appendChild(createEl('i', { className: 'fas fa-plus' }));
+        addBtn.addEventListener('click', (function(wid) { return function() { addTimeSlot(wid); }; })(wp.id));
+        header.appendChild(nameEl);
+        header.appendChild(addBtn);
+        item.appendChild(header);
+
+        // Time slots
+        var isTwoWay = state.direction === 'two-way';
+
+        function makeTimeInputs(slot, si) {
+            var fromInput = createEl('input', { type: 'text', className: 'w-[46px] h-7 px-1 text-xs text-center bg-[#f4f6f9] border-0 rounded-lg outline-none focus:ring-2 focus:ring-ring/20', value: slot.from, placeholder: 'HH:MM', maxLength: 5 });
+            fromInput.addEventListener('blur', (function(wid, idx) { return function(e) { e.target.value = formatTimeInput(e.target.value); updateScheduleTime(wid, idx, 'from', e.target.value); }; })(wp.id, si));
+            fromInput.addEventListener('click', timeFieldClick);
+            var toInput = createEl('input', { type: 'text', className: 'w-[46px] h-7 px-1 text-xs text-center bg-[#f4f6f9] border-0 rounded-lg outline-none focus:ring-2 focus:ring-ring/20', value: slot.to, placeholder: 'HH:MM', maxLength: 5 });
+            toInput.addEventListener('blur', (function(wid, idx) { return function(e) { e.target.value = formatTimeInput(e.target.value); updateScheduleTime(wid, idx, 'to', e.target.value); }; })(wp.id, si));
+            toInput.addEventListener('click', timeFieldClick);
+            return { from: fromInput, to: toInput };
+        }
+
+        if (isTwoWay && slots.length >= 2) {
+            // First row: outbound → and return ← on same line
+            var row = createEl('div', { className: 'flex items-center gap-1' });
+            var outIcon = createEl('div', { className: 'w-4 h-4 rounded-full bg-green-600 flex items-center justify-center shrink-0', title: 'Outbound' });
+            outIcon.appendChild(createEl('i', { className: 'fas fa-arrow-down text-[7px] text-white' }));
+            row.appendChild(outIcon);
+            var out = makeTimeInputs(slots[0], 0);
+            row.appendChild(out.from);
+            row.appendChild(createEl('span', { className: 'text-[10px] text-muted-foreground', textContent: '-' }));
+            row.appendChild(out.to);
+            var retIcon = createEl('div', { className: 'w-4 h-4 rounded-full bg-primary flex items-center justify-center shrink-0 ml-1', title: 'Return' });
+            retIcon.appendChild(createEl('i', { className: 'fas fa-arrow-up text-[7px] text-white' }));
+            row.appendChild(retIcon);
+            var ret = makeTimeInputs(slots[1], 1);
+            row.appendChild(ret.from);
+            row.appendChild(createEl('span', { className: 'text-[10px] text-muted-foreground', textContent: '-' }));
+            row.appendChild(ret.to);
+            item.appendChild(row);
+            // Extra slot pairs (beyond the first 2), paired as outbound+return
+            for (var si = 2; si < slots.length; si += 2) {
+                (function(idx) {
+                    var extraRow = createEl('div', { className: 'flex items-center gap-1' });
+                    var outIcon2 = createEl('div', { className: 'w-4 h-4 rounded-full bg-green-600 flex items-center justify-center shrink-0', title: 'Outbound' });
+                    outIcon2.appendChild(createEl('i', { className: 'fas fa-arrow-down text-[7px] text-white' }));
+                    extraRow.appendChild(outIcon2);
+                    var ext = makeTimeInputs(slots[idx], idx);
+                    extraRow.appendChild(ext.from);
+                    extraRow.appendChild(createEl('span', { className: 'text-[10px] text-muted-foreground', textContent: '-' }));
+                    extraRow.appendChild(ext.to);
+                    if (idx + 1 < slots.length) {
+                        var retIcon2 = createEl('div', { className: 'w-4 h-4 rounded-full bg-primary flex items-center justify-center shrink-0 ml-1', title: 'Return' });
+                        retIcon2.appendChild(createEl('i', { className: 'fas fa-arrow-up text-[7px] text-white' }));
+                        extraRow.appendChild(retIcon2);
+                        var ext2 = makeTimeInputs(slots[idx + 1], idx + 1);
+                        extraRow.appendChild(ext2.from);
+                        extraRow.appendChild(createEl('span', { className: 'text-[10px] text-muted-foreground', textContent: '-' }));
+                        extraRow.appendChild(ext2.to);
+                    }
+                    var removeSlotBtn = createEl('button', { className: 'w-5 h-5 flex items-center justify-center rounded text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors text-[10px] ml-auto', title: 'Remove time pair' });
+                    removeSlotBtn.appendChild(createEl('i', { className: 'fas fa-times' }));
+                    removeSlotBtn.addEventListener('click', function() { removeTimeSlotPair(wp.id, idx); });
+                    extraRow.appendChild(removeSlotBtn);
+                    item.appendChild(extraRow);
+                })(si);
+            }
+        } else {
+            // One-way: each slot on its own row
+            slots.forEach(function(slot, si) {
+                var row = createEl('div', { className: 'flex items-center gap-1' });
+                var inputs = makeTimeInputs(slot, si);
+                row.appendChild(inputs.from);
+                row.appendChild(createEl('span', { className: 'text-[11px] text-muted-foreground', textContent: 'to' }));
+                row.appendChild(inputs.to);
+                if (slots.length > 1) {
+                    var removeSlotBtn = createEl('button', { className: 'w-5 h-5 flex items-center justify-center rounded text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors text-[10px] ml-auto', title: 'Remove time slot' });
+                    removeSlotBtn.appendChild(createEl('i', { className: 'fas fa-times' }));
+                    removeSlotBtn.addEventListener('click', (function(idx) { return function() { removeTimeSlot(wp.id, idx); }; })(si));
+                    row.appendChild(removeSlotBtn);
+                }
+                item.appendChild(row);
+            });
+        }
+
+        list.appendChild(item);
+    });
+}
+
+function timeFieldClick(e) {
+    var el = e.target;
+    var pos = el.selectionStart;
+    requestAnimationFrame(function() {
+        if (pos < 3) { el.setSelectionRange(0, 2); }
+        else { el.setSelectionRange(3, 5); }
+    });
+}
+
+function formatTimeInput(val) {
+    var clean = val.replace(/[^0-9:]/g, '');
+    if (!clean) return '00:00';
+    var parts = clean.split(':');
+    var h = Math.min(23, Math.max(0, parseInt(parts[0]) || 0));
+    var m = Math.min(59, Math.max(0, parseInt(parts[1]) || 0));
+    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+}
+
+function updateScheduleTime(wpId, slotIndex, field, value) {
+    if (!state.stopSchedules[wpId]) state.stopSchedules[wpId] = [{ from: '08:00', to: '08:30' }];
+    state.stopSchedules[wpId][slotIndex][field] = value;
+}
+
+function addTimeSlot(wpId) {
+    if (!state.stopSchedules[wpId]) return;
+    var slots = state.stopSchedules[wpId];
+    var last = slots[slots.length - 1];
+    var nextH = Math.min(23, parseInt(last.from.split(':')[0]) + 4);
+    var nextM = last.from.split(':')[1];
+    var nextToH = Math.min(23, parseInt(last.to.split(':')[0]) + 4);
+    var nextToM = last.to.split(':')[1];
+    slots.push({ from: String(nextH).padStart(2, '0') + ':' + nextM, to: String(nextToH).padStart(2, '0') + ':' + nextToM });
+    if (state.direction === 'two-way') {
+        var retH = Math.min(23, nextH + 4);
+        var retToH = Math.min(23, nextToH + 4);
+        slots.push({ from: String(retH).padStart(2, '0') + ':' + nextM, to: String(retToH).padStart(2, '0') + ':' + nextToM });
+    }
+    updateStopSchedules();
+}
+
+function removeTimeSlot(wpId, slotIndex) {
+    if (!state.stopSchedules[wpId]) return;
+    state.stopSchedules[wpId].splice(slotIndex, 1);
+    updateStopSchedules();
+}
+
+function removeTimeSlotPair(wpId, slotIndex) {
+    if (!state.stopSchedules[wpId]) return;
+    // Remove the pair (outbound + return)
+    var count = (slotIndex + 1 < state.stopSchedules[wpId].length) ? 2 : 1;
+    state.stopSchedules[wpId].splice(slotIndex, count);
+    updateStopSchedules();
+}
+
+// ========== Routing (OSRM) ==========
+function clearRoute() {
+    if (state.routeLayer) { map.removeLayer(state.routeLayer); state.routeLayer = null; }
+    if (state.returnRouteLayer) { map.removeLayer(state.returnRouteLayer); state.returnRouteLayer = null; }
+    state.hitLayers.forEach(function(l) { map.removeLayer(l); });
+    state.hitLayers = [];
+    clearEditMarkers();
+    state.routeEditPoints = [];
+    document.getElementById('routeInfo').classList.remove('visible');
+    document.getElementById('routeSummary').classList.remove('visible');
+}
+
+function clearEditMarkers() {
+    state.routeEditMarkers.forEach(function(m) { map.removeLayer(m); });
+    state.routeEditMarkers = [];
+}
+
+function buildRoutingPoints() {
+    var points = [];
+    for (var i = 0; i < state.waypoints.length; i++) {
+        points.push({ lat: state.waypoints[i].lat, lng: state.waypoints[i].lng });
+        var segEdits = state.routeEditPoints.filter(function(ep) { return ep.segmentIndex === i; });
+        segEdits.forEach(function(ep) { points.push({ lat: ep.lat, lng: ep.lng }); });
+    }
+    return points;
+}
+
+function findClosestSegment(latlng, routeCoords) {
+    var wpPositions = [];
+    state.waypoints.forEach(function(wp) {
+        var best = 0, bestD = Infinity;
+        for (var j = 0; j < routeCoords.length; j++) {
+            var d = Math.pow(routeCoords[j][1] - wp.lat, 2) + Math.pow(routeCoords[j][0] - wp.lng, 2);
+            if (d < bestD) { bestD = d; best = j; }
+        }
+        wpPositions.push(best);
+    });
+    var clickBest = 0, clickBestD = Infinity;
+    for (var j = 0; j < routeCoords.length; j++) {
+        var d = Math.pow(routeCoords[j][1] - latlng.lat, 2) + Math.pow(routeCoords[j][0] - latlng.lng, 2);
+        if (d < clickBestD) { clickBestD = d; clickBest = j; }
+    }
+    for (var s = 0; s < wpPositions.length - 1; s++) {
+        if (clickBest >= wpPositions[s] && clickBest <= wpPositions[s + 1]) return s;
+    }
+    return Math.max(0, wpPositions.length - 2);
+}
+
+function addRouteEditPoint(latlng, segmentIndex) {
+    state.routeEditPoints.push({ lat: latlng.lat, lng: latlng.lng, segmentIndex: segmentIndex });
+    recalculateWithEdits();
+}
+
+function removeRouteEditPoint(ep) {
+    state.routeEditPoints = state.routeEditPoints.filter(function(p) { return p !== ep; });
+    recalculateWithEdits();
+}
+
+async function recalculateWithEdits() {
+    if (state.routeLayer) { map.removeLayer(state.routeLayer); state.routeLayer = null; }
+    if (state.returnRouteLayer) { map.removeLayer(state.returnRouteLayer); state.returnRouteLayer = null; }
+    state.hitLayers.forEach(function(l) { map.removeLayer(l); });
+    state.hitLayers = [];
+    clearEditMarkers();
+    var allPoints = buildRoutingPoints();
+    var coords = allPoints.map(function(p) { return p.lng + ',' + p.lat; }).join(';');
+    try {
+        var resp = await fetch('https://router.project-osrm.org/route/v1/driving/' + coords + '?overview=full&geometries=geojson&steps=true');
+        var data = await resp.json();
+        if (data.code !== 'Ok' || !data.routes.length) { showToast('Could not reroute.'); return; }
+        var route = data.routes[0];
+        var editRouteStyle = state.followRoute
+            ? { color: 'hsl(221.2, 83.2%, 53.3%)', weight: 5, opacity: 0.85 }
+            : { color: 'hsl(221.2, 83.2%, 53.3%)', weight: 5, opacity: 0.55, dashArray: '12, 14' };
+        state.routeLayer = L.geoJSON(route.geometry, { style: editRouteStyle, interactive: true }).addTo(map);
+        function handleRouteClick(e) {
+            if (state.mapClickMode) return;
+            L.DomEvent.stopPropagation(e);
+            addRouteEditPoint(e.latlng, findClosestSegment(e.latlng, route.geometry.coordinates));
+        }
+        state.routeLayer.on('click', handleRouteClick);
+        var hitLayer = L.geoJSON(route.geometry, { style: { color: 'transparent', weight: 20, opacity: 0 }, interactive: true }).addTo(map);
+        hitLayer.on('click', handleRouteClick);
+        state.hitLayers.push(hitLayer);
+        if (state.direction === 'two-way') {
+            var revCoords = allPoints.slice().reverse().map(function(p) { return p.lng + ',' + p.lat; }).join(';');
+            var revResp = await fetch('https://router.project-osrm.org/route/v1/driving/' + revCoords + '?overview=full&geometries=geojson');
+            var revData = await revResp.json();
+            if (revData.code === 'Ok' && revData.routes.length) {
+                state.returnRouteLayer = L.geoJSON(revData.routes[0].geometry, { style: { color: 'hsl(0, 84.2%, 60.2%)', weight: 4, opacity: 0.65, dashArray: '10, 8' } }).addTo(map);
+            }
+        }
+        var dist = (route.distance / 1000).toFixed(1);
+        var dur = Math.round(route.duration / 60);
+        document.getElementById('routeDistance').textContent = dist + ' km';
+        document.getElementById('routeDuration').textContent = dur + ' min';
+        showRouteSummary(route);
+        renderEditMarkers(route.geometry.coordinates);
+    } catch (err) { showToast('Rerouting error: ' + err.message); }
+}
+
+function renderEditMarkers() {
+    clearEditMarkers();
+    state.routeEditPoints.forEach(function(ep) {
+        var marker = L.marker([ep.lat, ep.lng], {
+            icon: L.divIcon({ className: '', html: '<div class="route-edit-marker"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }),
+            draggable: true, zIndexOffset: 800,
+        }).addTo(map);
+        marker.bindTooltip('Drag to adjust. Right-click to remove.', { direction: 'top', offset: [0, -10] });
+        marker.on('dragend', function(e) { var pos = e.target.getLatLng(); ep.lat = pos.lat; ep.lng = pos.lng; recalculateWithEdits(); });
+        marker.on('contextmenu', function(e) { L.DomEvent.preventDefault(e); removeRouteEditPoint(ep); });
+        state.routeEditMarkers.push(marker);
+    });
+}
+
+function updateRouteStyle() {
+    if (!state.routeLayer) return;
+    var style = state.followRoute
+        ? { color: 'hsl(221.2, 83.2%, 53.3%)', weight: 5, opacity: 0.85, dashArray: null }
+        : { color: 'hsl(221.2, 83.2%, 53.3%)', weight: 5, opacity: 0.55, dashArray: '12, 14' };
+    state.routeLayer.setStyle(style);
+}
+
+async function calculateRoute() {
+    if (state.waypoints.length < 2) { showToast('Add at least 2 waypoints'); return; }
+    state.routeEditPoints = [];
+    clearEditMarkers();
+    if (state.routeLayer) { map.removeLayer(state.routeLayer); state.routeLayer = null; }
+    if (state.returnRouteLayer) { map.removeLayer(state.returnRouteLayer); state.returnRouteLayer = null; }
+    state.hitLayers.forEach(function(l) { map.removeLayer(l); });
+    state.hitLayers = [];
+    document.getElementById('routeInfo').classList.remove('visible');
+    document.getElementById('routeSummary').classList.remove('visible');
+    showToast('Calculating route...');
+    var coords = state.waypoints.map(function(w) { return w.lng + ',' + w.lat; }).join(';');
+    try {
+        var resp = await fetch('https://router.project-osrm.org/route/v1/driving/' + coords + '?overview=full&geometries=geojson&steps=true');
+        var data = await resp.json();
+        if (data.code !== 'Ok' || !data.routes.length) { showToast('Could not find a route.'); return; }
+        var route = data.routes[0];
+        var geojson = route.geometry;
+        var routeStyle = state.followRoute
+            ? { color: 'hsl(221.2, 83.2%, 53.3%)', weight: 5, opacity: 0.85 }
+            : { color: 'hsl(221.2, 83.2%, 53.3%)', weight: 5, opacity: 0.55, dashArray: '12, 14' };
+        state.routeLayer = L.geoJSON(geojson, { style: routeStyle, interactive: true }).addTo(map);
+        function handleRouteClick(e) {
+            if (state.mapClickMode) return;
+            L.DomEvent.stopPropagation(e);
+            addRouteEditPoint(e.latlng, findClosestSegment(e.latlng, geojson.coordinates));
+        }
+        state.routeLayer.on('click', handleRouteClick);
+        var hitLayer = L.geoJSON(geojson, { style: { color: 'transparent', weight: 20, opacity: 0 }, interactive: true }).addTo(map);
+        hitLayer.on('click', handleRouteClick);
+        state.hitLayers.push(hitLayer);
+        if (state.direction === 'two-way') {
+            var revCoords = state.waypoints.slice().reverse().map(function(w) { return w.lng + ',' + w.lat; }).join(';');
+            var revResp = await fetch('https://router.project-osrm.org/route/v1/driving/' + revCoords + '?overview=full&geometries=geojson');
+            var revData = await revResp.json();
+            if (revData.code === 'Ok' && revData.routes.length) {
+                state.returnRouteLayer = L.geoJSON(revData.routes[0].geometry, { style: { color: 'hsl(0, 84.2%, 60.2%)', weight: 4, opacity: 0.65, dashArray: '10, 8' } }).addTo(map);
+            }
+        }
+        var allLayers = [state.routeLayer];
+        if (state.returnRouteLayer) allLayers.push(state.returnRouteLayer);
+        map.fitBounds(L.featureGroup(allLayers).getBounds().pad(0.1));
+        var dist = (route.distance / 1000).toFixed(1);
+        var dur = Math.round(route.duration / 60);
+        document.getElementById('routeDistance').textContent = dist + ' km';
+        document.getElementById('routeDuration').textContent = dur + ' min';
+        document.getElementById('routeInfo').classList.add('visible');
+        showRouteSummary(route);
+        autoCalculateSchedule(route);
+        showToast('Route: ' + dist + ' km, ~' + dur + ' min. Click route to deviate.');
+    } catch (err) { showToast('Routing error: ' + err.message); }
+}
+
+function roundUpTo15(minutes) {
+    return Math.ceil(minutes / 15) * 15;
+}
+
+function minutesToTime(totalMinutes) {
+    var h = Math.floor(totalMinutes / 60) % 24;
+    var m = totalMinutes % 60;
+    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+}
+
+function autoCalculateSchedule(route) {
+    if (!route.legs || route.legs.length === 0) return;
+    var isTwoWay = state.direction === 'two-way';
+    var startMinutes = 8 * 60; // default departure at 08:00
+    // Preserve existing first departure if user already set one
+    if (state.stopSchedules[state.waypoints[0].id] && Array.isArray(state.stopSchedules[state.waypoints[0].id]) && state.stopSchedules[state.waypoints[0].id][0]) {
+        var parts = state.stopSchedules[state.waypoints[0].id][0].from.split(':');
+        startMinutes = parseInt(parts[0]) * 60 + parseInt(parts[1]);
+    }
+
+    // Outbound: calculate cumulative time per waypoint
+    var currentMin = startMinutes;
+    state.waypoints.forEach(function(wp, i) {
+        var fromMin = currentMin;
+        var toMin = currentMin + 15; // 15 min threshold window
+        var outSlot = { from: minutesToTime(fromMin), to: minutesToTime(toMin) };
+
+        if (isTwoWay) {
+            // Calculate return time later
+            if (!state.stopSchedules[wp.id] || !Array.isArray(state.stopSchedules[wp.id])) {
+                state.stopSchedules[wp.id] = [outSlot, { from: '00:00', to: '00:00' }];
+            } else {
+                state.stopSchedules[wp.id][0] = outSlot;
+                if (state.stopSchedules[wp.id].length < 2) {
+                    state.stopSchedules[wp.id].push({ from: '00:00', to: '00:00' });
+                }
+            }
+        } else {
+            if (!state.stopSchedules[wp.id] || !Array.isArray(state.stopSchedules[wp.id])) {
+                state.stopSchedules[wp.id] = [outSlot];
+            } else {
+                state.stopSchedules[wp.id][0] = outSlot;
+            }
+        }
+
+        // Add leg duration to next stop (rounded up to 15 min)
+        if (i < route.legs.length) {
+            var legMinutes = roundUpTo15(Math.round(route.legs[i].duration / 60));
+            currentMin += legMinutes;
+        }
+    });
+
+    // Two-way: return trip starts 1 hour after arrival at last stop
+    if (isTwoWay) {
+        var lastWp = state.waypoints[state.waypoints.length - 1];
+        var lastOutbound = state.stopSchedules[lastWp.id][0];
+        var returnParts = lastOutbound.from.split(':');
+        var returnStart = parseInt(returnParts[0]) * 60 + parseInt(returnParts[1]) + 60; // +1 hour
+
+        // Reverse order for return legs
+        var reversedWps = state.waypoints.slice().reverse();
+        var returnMin = returnStart;
+        // We need return leg durations — use outbound legs reversed as approximation
+        var returnLegs = route.legs.slice().reverse();
+        reversedWps.forEach(function(wp, i) {
+            var fromMin = returnMin;
+            var toMin = returnMin + 15;
+            state.stopSchedules[wp.id][1] = { from: minutesToTime(fromMin), to: minutesToTime(toMin) };
+            if (i < returnLegs.length) {
+                var legMinutes = roundUpTo15(Math.round(returnLegs[i].duration / 60));
+                returnMin += legMinutes;
+            }
+        });
+    }
+
+    if (state.scheduleEnabled) updateStopSchedules();
+}
+
+function showRouteSummary(route) {
+    var dist = (route.distance / 1000).toFixed(1);
+    var dur = Math.round(route.duration / 60);
+    var hours = Math.floor(dur / 60), mins = dur % 60;
+    var timeStr = hours > 0 ? hours + 'h ' + mins + 'm' : mins + 'm';
+    var container = document.getElementById('summaryContent');
+    container.replaceChildren();
+    var stats = [
+        ['Distance', dist + ' km'], ['Duration', timeStr],
+        ['Direction', state.direction === 'two-way' ? '\u2194 Two Way' : '\u2192 One Way'],
+        ['Type', state.frequency === 'recurrent' ? '\uD83D\uDD01 Recurrent' : 'Single'],
+        ['Stops', String(state.waypoints.length)], ['Vehicles', String(state.vehicles.length)],
+    ];
+    if (state.frequency === 'recurrent') stats.push(['Days', state.recurrenceDays.join(', ')]);
+    if (state.scheduleEnabled) stats.push(['Schedule', 'Active']);
+    stats.forEach(function(pair) {
+        container.appendChild(createEl('div', { className: 'flex justify-between py-1' }, [
+            createEl('span', { className: 'text-xs text-muted-foreground', textContent: pair[0] }),
+            createEl('span', { className: 'text-xs font-semibold text-primary', textContent: pair[1] }),
+        ]));
+    });
+    document.getElementById('summaryTitle').textContent = document.getElementById('routeName').value.trim() || 'Route Summary';
+    document.getElementById('routeSummary').classList.add('visible');
+}
+
+// ========== Clear All ==========
+function clearAll() {
+    state.waypoints = [];
+    state.vehicles = [];
+    state.stopSchedules = {};
+    state.scheduleEnabled = false;
+    document.getElementById('scheduleEnabled').checked = false;
+    document.getElementById('scheduleDetails').classList.remove('visible');
+    document.getElementById('routeName').value = '';
+    clearRoute();
+    Object.values(state.markers).forEach(function(m) { map.removeLayer(m); });
+    state.markers = {};
+    renderWaypoints();
+    renderVehicles();
+    updateStopSchedules();
+    showToast('All cleared');
+}
+
+// ========== Save Route ==========
+function saveRoute() {
+    var name = document.getElementById('routeName').value.trim();
+    if (!name) { showToast('Please enter a route name'); return; }
+    if (state.waypoints.length < 2) { showToast('Add at least 2 waypoints'); return; }
+    showToast('Route "' + name + '" saved');
+}
+
+// ========== Toast ==========
+function showToast(msg) {
+    var t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._timeout);
+    t._timeout = setTimeout(function() { t.classList.remove('show'); }, 3000);
+}
+
+// ========== Init ==========
+renderWaypoints();
+renderVehicles();
+</script>
+</body>
+</html>
