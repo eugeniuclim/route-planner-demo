@@ -728,7 +728,7 @@ function buildLegConnector(wp) {
 
     // Prominent human-readable estimate on the right (no brackets)
     if (wp.travelTime != null) {
-        connector.appendChild(createEl('div', { className: 'text-sm font-bold text-foreground whitespace-nowrap shrink-0', textContent: formatDuration(wp.travelTime) }));
+        connector.appendChild(createEl('div', { className: 'text-xs font-semibold text-foreground whitespace-nowrap shrink-0', textContent: formatDuration(wp.travelTime) }));
     }
 
     return connector;
