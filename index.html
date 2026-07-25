@@ -580,7 +580,7 @@ map.on('click', function(e) {
 // ========== Waypoint Management ==========
 function addWaypoint(lat, lng, name) {
     var id = nextWpId++;
-    var wp = { id: id, lat: parseFloat(lat), lng: parseFloat(lng), name: name, type: 'via', travelTime: null, stopTime: 10 };
+    var wp = { id: id, lat: parseFloat(lat), lng: parseFloat(lng), name: name, type: 'via', travelTime: null, stopTime: null };
     if (state.waypoints.length >= 2) {
         var bestIdx = findBestInsertionIndex(wp);
         state.waypoints.splice(bestIdx, 0, wp);
@@ -687,8 +687,8 @@ function updateTravelTime(id, val) {
 function updateStopTime(id, val) {
     var wp = state.waypoints.find(function(w) { return w.id === id; });
     if (!wp) return;
-    var n = parseInt(val, 10);
-    wp.stopTime = isNaN(n) ? 0 : Math.max(0, n);
+    if (val === '' || val == null) { wp.stopTime = null; }
+    else { var n = parseInt(val, 10); wp.stopTime = isNaN(n) ? null : Math.max(0, n); }
     renderWaypoints();
     showRouteSummary(state.lastRoute);
 }
@@ -728,17 +728,6 @@ function buildLegConnector(wp) {
         travelWrap.appendChild(createEl('span', { className: 'text-[10px] text-muted-foreground/60 whitespace-nowrap', textContent: '(' + formatDuration(wp.travelTime) + ')' }));
     }
     connector.appendChild(travelWrap);
-
-    if (wp.type === 'via') {
-        var stopWrap = createEl('div', { className: 'inline-flex items-center gap-1.5 shrink-0' });
-        stopWrap.appendChild(createEl('i', { className: 'fas fa-hourglass-half text-primary/60 text-[10px]' }));
-        stopWrap.appendChild(createEl('span', { className: 'text-[10px] font-medium text-muted-foreground', textContent: 'Stop' }));
-        stopWrap.appendChild(makeMinuteInput(wp.stopTime, '0', 'Time to wait at this stop for passengers', (function(id) {
-            return function(val) { updateStopTime(id, val); };
-        })(wp.id)));
-        stopWrap.appendChild(createEl('span', { className: 'text-[10px] text-muted-foreground', textContent: 'min' }));
-        connector.appendChild(stopWrap);
-    }
 
     return connector;
 }
@@ -817,6 +806,16 @@ function renderWaypoints() {
         removeBtn.appendChild(createEl('i', { className: 'fas fa-times' }));
         removeBtn.addEventListener('click', (function(id) { return function() { removeWaypoint(id); }; })(wp.id));
 
+        // Stop time lives on the via-stop card, next to the remove button (empty = no wait; placeholder "min")
+        var stopField = null;
+        if (wp.type === 'via') {
+            stopField = createEl('div', { className: 'inline-flex items-center gap-1 shrink-0' });
+            stopField.appendChild(createEl('i', { className: 'fas fa-hourglass-half text-muted-foreground/50 text-[10px]', title: 'Stop time' }));
+            stopField.appendChild(makeMinuteInput(wp.stopTime, 'min', 'Stop time — how long to wait here (minutes)', (function(id) {
+                return function(val) { updateStopTime(id, val); };
+            })(wp.id)));
+        }
+
         // Drag events
         var canDrag = false;
         handle.addEventListener('mousedown', function() { canDrag = true; });
@@ -860,6 +859,7 @@ function renderWaypoints() {
         item.appendChild(handle);
         item.appendChild(icon);
         item.appendChild(content);
+        if (stopField) item.appendChild(stopField);
         item.appendChild(removeBtn);
         list.appendChild(item);
     });
