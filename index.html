@@ -1503,7 +1503,12 @@ function layoutDayEvents(col, day) {
         el.style.width = 'calc(' + widthPct + '% - 4px)';
         el.style.background = tint.bg;
         el.style.borderColor = tint.border;
-        el.appendChild(createEl('div', { className: 'font-semibold truncate', textContent: o.ev.title }));
+        var nameRow = createEl('div', { className: 'flex items-center gap-1 min-w-0' });
+        nameRow.appendChild(createEl('span', { className: 'font-semibold truncate', textContent: o.ev.title }));
+        if (o.ev.direction === 'reverse') {
+            nameRow.appendChild(createEl('i', { className: 'fas fa-right-left text-[9px] shrink-0', title: 'Reverse' }));
+        }
+        el.appendChild(nameRow);
         var ep = eventEndpoints(o.ev);
         if (ep) el.appendChild(createEl('div', { className: 'truncate text-slate-600', textContent: ep }));
         el.appendChild(createEl('div', { className: 'truncate text-slate-500', textContent: fmtTime(o.start) + ' – ' + fmtTime(o.end) }));
