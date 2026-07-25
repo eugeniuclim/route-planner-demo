@@ -34,7 +34,7 @@
     }
     </script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
     <style>
         /* Map markers & route edit (can't be done purely in Tailwind) */
         .custom-marker {
@@ -129,6 +129,33 @@
             body { flex-direction: column !important; }
             .sidebar-panel { width: 100% !important; min-width: unset !important; max-height: 50vh; border-radius: 0 !important; }
         }
+
+        /* ===== Calendar (app style: lavender + indigo) ===== */
+        #calendarView { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+        .cal-view-btn.active { background: #dfe3fd; color: #4355f9; }
+        .cal-hour { height: 44px; }
+        .cal-halfhour { height: 22px; }
+        .cal-slot { cursor: pointer; transition: background 0.12s; }
+        .cal-slot:hover { background: rgba(67, 85, 249, 0.08); }
+        .cal-grid-col { position: relative; }
+        .cal-today-badge {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 34px; height: 34px; border-radius: 50%; background: #dfe3fd; color: #4355f9; font-weight: 600;
+        }
+        /* indigo accent for the direction toggle inside the schedule dialog */
+        #eventDialog .toggle-option.active { color: #4355f9; }
+        .evt-day-btn.active { background: #dfe3fd; color: #4355f9; }
+        .cal-event {
+            position: absolute; box-sizing: border-box;
+            border-radius: 8px; padding: 3px 7px; overflow: hidden;
+            font-size: 11px; line-height: 1.3; cursor: pointer; z-index: 2;
+            background: #dbe8fe; color: #1e293b; border: 1px solid #bcd6fb;
+            box-shadow: 0 1px 2px rgba(30,58,95,0.10);
+        }
+        .cal-now-line { position: absolute; left: 0; right: 0; height: 2px; background: #ea4335; z-index: 4; pointer-events: none; }
+        .cal-now-line::before { content: ''; position: absolute; left: -5px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: #ea4335; }
+        .cal-scroll::-webkit-scrollbar { width: 8px; }
+        .cal-scroll::-webkit-scrollbar-thumb { background: #cbd3e1; border-radius: 4px; }
     </style>
 </head>
 <body class="flex h-screen bg-muted font-sans antialiased">
@@ -142,6 +169,9 @@
             <i class="fas fa-route text-primary text-base"></i>
         </div>
         <h1 class="text-xl font-bold text-foreground tracking-tight">Route Planner</h1>
+        <button onclick="openCalendarFromPlanner()" title="Open schedule" class="ml-auto inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium rounded-xl bg-white text-foreground hover:bg-[#e8ebf0] transition-colors">
+            <i class="fas fa-calendar-days text-primary"></i> Calendar
+        </button>
     </div>
 
     <!-- Scrollable card area -->
@@ -242,30 +272,6 @@
 
             <div class="space-y-3">
                 <div>
-                    <div class="text-[11px] font-medium text-muted-foreground mb-1.5">Direction</div>
-                    <div class="toggle-group flex bg-[#f4f6f9] rounded-xl p-0.5" id="directionToggle">
-                        <div class="toggle-option active flex-1 py-2 px-3 text-center text-xs font-medium cursor-pointer border-2 border-transparent text-muted-foreground transition-all rounded-[10px]" data-value="one-way" onclick="setToggle('directionToggle', this)">
-                            <i class="fas fa-arrow-right"></i> One Way
-                        </div>
-                        <div class="toggle-option flex-1 py-2 px-3 text-center text-xs font-medium cursor-pointer border-2 border-transparent text-muted-foreground transition-all rounded-[10px]" data-value="two-way" onclick="setToggle('directionToggle', this)">
-                            <i class="fas fa-arrows-left-right"></i> Two Way
-                        </div>
-                    </div>
-                </div>
-
-                <div>
-                    <div class="text-[11px] font-medium text-muted-foreground mb-1.5">Frequency</div>
-                    <div class="toggle-group flex bg-[#f4f6f9] rounded-xl p-0.5" id="frequencyToggle">
-                        <div class="toggle-option active flex-1 py-2 px-3 text-center text-xs font-medium cursor-pointer border-2 border-transparent text-muted-foreground transition-all rounded-[10px]" data-value="single" onclick="setToggle('frequencyToggle', this)">
-                            <i class="fas fa-1"></i> Single
-                        </div>
-                        <div class="toggle-option flex-1 py-2 px-3 text-center text-xs font-medium cursor-pointer border-2 border-transparent text-muted-foreground transition-all rounded-[10px]" data-value="recurrent" onclick="setToggle('frequencyToggle', this)">
-                            <i class="fas fa-repeat"></i> Recurrent
-                        </div>
-                    </div>
-                </div>
-
-                <div>
                     <div class="text-[11px] font-medium text-muted-foreground mb-1.5">Follow route exactly</div>
                     <div class="toggle-group flex bg-[#f4f6f9] rounded-xl p-0.5" id="followRouteToggle">
                         <div class="toggle-option active flex-1 py-2 px-3 text-center text-xs font-medium cursor-pointer border-2 border-transparent text-muted-foreground transition-all rounded-[10px]" data-value="on" onclick="setToggle('followRouteToggle', this)">
@@ -276,18 +282,41 @@
                         </div>
                     </div>
                 </div>
-            </div>
 
-            <div class="recurrence-config hidden flex-col gap-2 mt-3" id="recurrenceConfig">
-                <div class="text-[11px] font-medium text-muted-foreground">Repeat on</div>
-                <div class="day-picker flex gap-1">
-                    <button class="day-btn active w-[34px] h-[34px] rounded-lg bg-[#f4f6f9] text-[11px] font-semibold text-muted-foreground cursor-pointer transition-all border-0" data-day="Mon" onclick="toggleDay(this)">Mo</button>
-                    <button class="day-btn w-[34px] h-[34px] rounded-lg bg-[#f4f6f9] text-[11px] font-semibold text-muted-foreground cursor-pointer transition-all border-0" data-day="Tue" onclick="toggleDay(this)">Tu</button>
-                    <button class="day-btn active w-[34px] h-[34px] rounded-lg bg-[#f4f6f9] text-[11px] font-semibold text-muted-foreground cursor-pointer transition-all border-0" data-day="Wed" onclick="toggleDay(this)">We</button>
-                    <button class="day-btn w-[34px] h-[34px] rounded-lg bg-[#f4f6f9] text-[11px] font-semibold text-muted-foreground cursor-pointer transition-all border-0" data-day="Thu" onclick="toggleDay(this)">Th</button>
-                    <button class="day-btn active w-[34px] h-[34px] rounded-lg bg-[#f4f6f9] text-[11px] font-semibold text-muted-foreground cursor-pointer transition-all border-0" data-day="Fri" onclick="toggleDay(this)">Fr</button>
-                    <button class="day-btn w-[34px] h-[34px] rounded-lg bg-[#f4f6f9] text-[11px] font-semibold text-muted-foreground cursor-pointer transition-all border-0" data-day="Sat" onclick="toggleDay(this)">Sa</button>
-                    <button class="day-btn w-[34px] h-[34px] rounded-lg bg-[#f4f6f9] text-[11px] font-semibold text-muted-foreground cursor-pointer transition-all border-0" data-day="Sun" onclick="toggleDay(this)">Su</button>
+                <div>
+                    <div class="text-[11px] font-medium text-muted-foreground mb-1.5">Time deviation</div>
+                    <div class="flex gap-2">
+                        <input id="timeDeviation" type="number" min="0" step="1" value="10" placeholder="0"
+                            oninput="updateTimeDeviation()"
+                            class="flex-1 min-w-0 h-9 px-3 text-sm font-medium text-foreground bg-[#f4f6f9] rounded-xl outline-none transition-colors placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/20 border-0" />
+                        <div class="toggle-group flex bg-[#f4f6f9] rounded-xl p-0.5 w-[132px] shrink-0" id="timeUnitToggle">
+                            <div class="toggle-option active flex-1 py-2 px-2 text-center text-xs font-medium cursor-pointer border-2 border-transparent text-muted-foreground transition-all rounded-[10px]" data-value="min" onclick="setToggle('timeUnitToggle', this)">Min</div>
+                            <div class="toggle-option flex-1 py-2 px-2 text-center text-xs font-medium cursor-pointer border-2 border-transparent text-muted-foreground transition-all rounded-[10px]" data-value="hours" onclick="setToggle('timeUnitToggle', this)">Hours</div>
+                        </div>
+                    </div>
+                    <div class="text-[10px] text-muted-foreground mt-1.5">Allowed deviation from the scheduled route time.</div>
+                </div>
+
+                <div>
+                    <div class="text-[11px] font-medium text-muted-foreground mb-1.5">Distance deviation</div>
+                    <div class="relative">
+                        <input id="distanceDeviation" type="number" min="0" step="1" value="2" placeholder="0"
+                            oninput="updateDistanceDeviation()"
+                            class="w-full h-9 pl-3 pr-12 text-sm font-medium text-foreground bg-[#f4f6f9] rounded-xl outline-none transition-colors placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/20 border-0" />
+                        <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-muted-foreground pointer-events-none">km</span>
+                    </div>
+                    <div class="text-[10px] text-muted-foreground mt-1.5">Allowed deviation from the established route.</div>
+                </div>
+
+                <div>
+                    <div class="text-[11px] font-medium text-muted-foreground mb-1.5">Late threshold</div>
+                    <div class="relative">
+                        <input id="lateThreshold" type="number" min="0" step="1" value="15" placeholder="0"
+                            oninput="updateLateThreshold()"
+                            class="w-full h-9 pl-3 pr-12 text-sm font-medium text-foreground bg-[#f4f6f9] rounded-xl outline-none transition-colors placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/20 border-0" />
+                        <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-muted-foreground pointer-events-none">min</span>
+                    </div>
+                    <div class="text-[10px] text-muted-foreground mt-1.5">When the assigned vehicle is considered late.</div>
                 </div>
             </div>
 
@@ -299,42 +328,6 @@
                 <div class="flex justify-between">
                     <span class="route-info-label text-xs text-muted-foreground">Est. Duration</span>
                     <span class="route-info-value text-xs font-semibold text-foreground" id="routeDuration">--</span>
-                </div>
-            </div>
-        </div>
-
-        <!-- Vehicles card -->
-        <div class="bg-white rounded-2xl px-4 py-4">
-            <div class="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
-                <i class="fas fa-car text-primary text-[13px]"></i> Vehicles
-            </div>
-            <!-- Selected vehicles chips -->
-            <div class="flex flex-wrap gap-1.5 mb-2" id="vehicleChips"></div>
-            <!-- Combobox -->
-            <div class="relative" id="vehicleCombobox">
-                <input id="vehicleSearch" type="text" placeholder="Search or select vehicles..."
-                    class="w-full h-9 pl-3 pr-8 text-sm bg-[#f4f6f9] rounded-xl outline-none text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/20 border-0"
-                    onfocus="openVehicleDropdown()" oninput="filterVehicles()" autocomplete="off" />
-                <i class="fas fa-chevron-down absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground text-[10px] pointer-events-none"></i>
-                <div id="vehicleDropdown" class="hidden absolute left-0 right-0 top-full mt-1 bg-white border-0 rounded-xl shadow-lg z-50 max-h-[200px] overflow-y-auto" style="-ms-overflow-style:none;scrollbar-width:none;"></div>
-            </div>
-        </div>
-
-        <!-- Schedule card -->
-        <div class="bg-white rounded-2xl px-4 py-4">
-            <div class="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
-                <i class="fas fa-clock text-primary text-[13px]"></i> Schedule
-            </div>
-            <div class="flex items-center gap-2.5">
-                <label class="switch">
-                    <input type="checkbox" id="scheduleEnabled" onchange="toggleSchedule()">
-                    <span class="slider-track"></span>
-                </label>
-                <span class="text-sm text-foreground">Enable Schedule</span>
-            </div>
-            <div class="schedule-details hidden flex-col gap-2.5 mt-3 p-3 bg-[#f4f6f9] rounded-xl" id="scheduleDetails">
-                <div class="stop-schedule-list flex flex-col gap-2" id="stopScheduleList">
-                    <div class="text-xs text-muted-foreground text-center py-2">Add waypoints to configure schedule</div>
                 </div>
             </div>
         </div>
@@ -366,6 +359,147 @@
     </div>
 </div>
 
+<!-- Calendar View -->
+<div id="calendarView" class="hidden fixed inset-0 z-[2000] bg-[#eef1f6] flex flex-col">
+    <!-- Top bar -->
+    <div class="flex items-center gap-2 px-4 h-14 bg-white shadow-sm border-b border-border shrink-0">
+        <div class="w-8 h-8 rounded-full flex items-center justify-center bg-[rgba(67,85,249,0.10)]"><i class="fas fa-calendar-days text-sm text-[#4355f9]"></i></div>
+        <h1 class="text-lg font-bold text-foreground mr-1">Schedule</h1>
+        <button onclick="calToday()" class="h-9 px-4 text-sm font-medium rounded-full border border-[#dbe0ee] text-[#4355f9] hover:bg-[#f2f4fe] transition-colors">Today</button>
+        <button onclick="calNav(-1)" class="w-9 h-9 flex items-center justify-center rounded-full hover:bg-[#eef1fe] transition-colors"><i class="fas fa-chevron-left text-[#4355f9] text-sm"></i></button>
+        <button onclick="calNav(1)" class="w-9 h-9 flex items-center justify-center rounded-full hover:bg-[#eef1fe] transition-colors"><i class="fas fa-chevron-right text-[#4355f9] text-sm"></i></button>
+        <div id="calPeriodLabel" class="text-lg font-semibold text-foreground ml-1 whitespace-nowrap"></div>
+        <div class="ml-auto flex items-center gap-3">
+            <div class="flex bg-white border border-[#dbe0ee] rounded-full p-1" id="calViewToggle">
+                <button data-view="day" onclick="calSetView('day')" class="cal-view-btn h-8 px-4 text-xs font-semibold rounded-full text-muted-foreground transition-colors">Day</button>
+                <button data-view="week" onclick="calSetView('week')" class="cal-view-btn h-8 px-4 text-xs font-semibold rounded-full text-muted-foreground transition-colors">Week</button>
+                <button data-view="month" onclick="calSetView('month')" class="cal-view-btn h-8 px-4 text-xs font-semibold rounded-full text-muted-foreground transition-colors">Month</button>
+            </div>
+            <button onclick="openPlannerFromCalendar()" class="inline-flex items-center gap-1.5 h-9 px-4 text-sm font-semibold rounded-xl bg-[#dfe3fd] text-[#4355f9] hover:bg-[#d2d9fb] transition-colors shrink-0 whitespace-nowrap"><i class="fas fa-plus text-[11px]"></i> New route</button>
+        </div>
+    </div>
+    <!-- Body -->
+    <div id="calBody" class="flex-1 overflow-hidden"></div>
+</div>
+
+<!-- Schedule Route Dialog -->
+<div id="eventDialog" class="hidden fixed inset-0 z-[3000] flex items-center justify-center p-4">
+    <div class="absolute inset-0 bg-black/40" onclick="closeEventDialog()"></div>
+    <div class="relative bg-white rounded-2xl shadow-xl w-full max-w-[440px] max-h-[90vh] overflow-y-auto">
+        <div class="px-5 pt-5 pb-3 flex items-center gap-2">
+            <i class="fas fa-calendar-plus text-[#4355f9]"></i>
+            <h2 id="evtDialogTitle" class="text-lg font-bold text-foreground">Schedule route</h2>
+            <button onclick="closeEventDialog()" class="ml-auto w-8 h-8 rounded-lg hover:bg-muted flex items-center justify-center text-muted-foreground"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="px-5 pb-4 space-y-4">
+            <div>
+                <label class="block text-[11px] font-medium text-muted-foreground mb-1.5">Route</label>
+                <select id="evtRoute" onchange="updateEventEnd()" class="shadcn-select w-full h-10 pl-3 pr-8 text-sm bg-[#f4f6f9] rounded-xl outline-none border-0 text-foreground focus:ring-2 focus:ring-ring/20"></select>
+            </div>
+            <div class="flex gap-3">
+                <div class="flex-1">
+                    <label class="block text-[11px] font-medium text-muted-foreground mb-1.5">Date</label>
+                    <input type="date" id="evtDate" onchange="updateEventEnd()" class="w-full h-10 px-3 text-sm bg-[#f4f6f9] rounded-xl outline-none border-0 text-foreground focus:ring-2 focus:ring-ring/20" />
+                </div>
+                <div class="w-[130px]">
+                    <label class="block text-[11px] font-medium text-muted-foreground mb-1.5">Start time</label>
+                    <input type="time" id="evtStart" onchange="updateEventEnd()" class="w-full h-10 px-3 text-sm bg-[#f4f6f9] rounded-xl outline-none border-0 text-foreground focus:ring-2 focus:ring-ring/20" />
+                </div>
+            </div>
+            <div class="flex items-center justify-between px-3 py-2.5 bg-[#eef1fe] rounded-xl">
+                <span class="text-xs text-muted-foreground"><i class="fas fa-flag-checkered mr-1 text-[#4355f9]"></i> Ends at (auto)</span>
+                <span id="evtEnd" class="text-sm font-semibold text-foreground">—</span>
+            </div>
+            <div>
+                <label class="block text-[11px] font-medium text-muted-foreground mb-1.5">Direction</label>
+                <div class="flex bg-[#f4f6f9] rounded-xl p-0.5" id="evtDirectionToggle">
+                    <button type="button" data-value="forward" onclick="setEvtDirection(this)" class="toggle-option flex-1 py-2 px-3 text-center text-xs font-medium cursor-pointer border-2 border-transparent text-muted-foreground transition-all rounded-[10px]"><i class="fas fa-arrow-right"></i> Original</button>
+                    <button type="button" data-value="reverse" onclick="setEvtDirection(this)" class="toggle-option flex-1 py-2 px-3 text-center text-xs font-medium cursor-pointer border-2 border-transparent text-muted-foreground transition-all rounded-[10px]"><i class="fas fa-arrow-left"></i> Reverse</button>
+                </div>
+            </div>
+            <div>
+                <div class="relative" id="evtVehCombo">
+                    <fieldset class="rounded-xl border border-[#cbd2e0] px-2 pt-0.5 pb-1.5 cursor-text transition-colors focus-within:border-[#4355f9]" onclick="openEvtVehDropdown()">
+                        <legend class="ml-1.5 px-1 text-[11px] font-medium text-muted-foreground">Vehicles <span class="text-muted-foreground/60">(optional)</span></legend>
+                        <div class="flex items-center gap-1">
+                            <div id="evtVehChips" class="flex flex-wrap items-center gap-1.5 flex-1 min-h-[28px] py-0.5"></div>
+                            <button type="button" id="evtVehClearBtn" onclick="clearEvtVehicles(event)" title="Clear all" class="hidden w-6 h-6 items-center justify-center rounded-full text-muted-foreground hover:bg-muted shrink-0"><i class="fas fa-times text-xs"></i></button>
+                            <button type="button" onclick="toggleEvtVehDropdown(event)" class="w-6 h-6 flex items-center justify-center rounded-full text-muted-foreground hover:bg-muted shrink-0"><i id="evtVehChevron" class="fas fa-chevron-down text-[10px] transition-transform"></i></button>
+                        </div>
+                    </fieldset>
+                    <div id="evtVehDropdown" class="hidden fixed bg-white border border-[#e2e6f0] rounded-xl shadow-lg z-[3200] overflow-hidden">
+                        <div class="p-2 border-b border-[#eef1f6]">
+                            <input id="evtVehSearch" type="text" placeholder="Search vehicles..." oninput="renderEvtVehDropdown()" autocomplete="off" class="w-full h-8 px-2.5 text-xs bg-[#f4f6f9] rounded-lg outline-none focus:ring-2 focus:ring-ring/20 border-0" />
+                        </div>
+                        <div id="evtVehList" class="max-h-[180px] overflow-y-auto py-1"></div>
+                    </div>
+                </div>
+            </div>
+            <div>
+                <label class="block text-[11px] font-medium text-muted-foreground mb-1.5">Repeat</label>
+                <select id="evtRepeat" onchange="onRepeatChange()" class="shadcn-select w-full h-10 pl-3 pr-8 text-sm bg-[#f4f6f9] rounded-xl outline-none border-0 text-foreground focus:ring-2 focus:ring-ring/20">
+                    <option value="none">Does not repeat</option>
+                    <option value="daily">Daily</option>
+                    <option value="weekdays">Every weekday (Mon–Fri)</option>
+                    <option value="weekly">Every week</option>
+                    <option value="monthly">Monthly</option>
+                    <option value="custom">Custom…</option>
+                </select>
+                <div id="evtCustomDays" class="hidden mt-2">
+                    <div class="text-[11px] font-medium text-muted-foreground mb-1.5">Repeat on</div>
+                    <div class="flex gap-0.5 bg-white border border-[#dbe0ee] rounded-full p-1" id="evtDaysToggle">
+                        <button type="button" data-dow="1" onclick="toggleEvtDay(this)" class="evt-day-btn flex-1 h-8 rounded-full text-xs font-semibold text-muted-foreground transition-colors">Mo</button>
+                        <button type="button" data-dow="2" onclick="toggleEvtDay(this)" class="evt-day-btn flex-1 h-8 rounded-full text-xs font-semibold text-muted-foreground transition-colors">Tu</button>
+                        <button type="button" data-dow="3" onclick="toggleEvtDay(this)" class="evt-day-btn flex-1 h-8 rounded-full text-xs font-semibold text-muted-foreground transition-colors">We</button>
+                        <button type="button" data-dow="4" onclick="toggleEvtDay(this)" class="evt-day-btn flex-1 h-8 rounded-full text-xs font-semibold text-muted-foreground transition-colors">Th</button>
+                        <button type="button" data-dow="5" onclick="toggleEvtDay(this)" class="evt-day-btn flex-1 h-8 rounded-full text-xs font-semibold text-muted-foreground transition-colors">Fr</button>
+                        <button type="button" data-dow="6" onclick="toggleEvtDay(this)" class="evt-day-btn flex-1 h-8 rounded-full text-xs font-semibold text-muted-foreground transition-colors">Sa</button>
+                        <button type="button" data-dow="0" onclick="toggleEvtDay(this)" class="evt-day-btn flex-1 h-8 rounded-full text-xs font-semibold text-muted-foreground transition-colors">Su</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="px-5 pb-5 flex gap-2">
+            <button onclick="closeEventDialog()" class="flex-1 h-11 text-sm font-medium rounded-2xl bg-[#f4f6f9] text-foreground hover:bg-[#e8ebf0] transition-colors">Cancel</button>
+            <button id="evtSubmitBtn" onclick="submitEventDialog()" class="flex-1 inline-flex items-center justify-center gap-2 h-11 text-sm font-semibold rounded-2xl bg-[#dfe3fd] text-[#4355f9] hover:bg-[#d2d9fb] transition-colors"><i class="fas fa-check"></i> <span id="evtSubmitLabel">Schedule</span></button>
+        </div>
+    </div>
+</div>
+
+<!-- Event Details Dialog -->
+<div id="eventDetails" class="hidden fixed inset-0 z-[3000] flex items-center justify-center p-4">
+    <div class="absolute inset-0 bg-black/40" onclick="closeEventDetails()"></div>
+    <div class="relative bg-white rounded-2xl shadow-xl w-full max-w-[380px]">
+        <div class="px-5 pt-5 pb-3 flex items-center gap-2">
+            <span id="evtDetIcon" class="w-3.5 h-3.5 rounded-full shrink-0"></span>
+            <h2 id="evtDetTitle" class="text-lg font-bold text-foreground truncate"></h2>
+            <button onclick="closeEventDetails()" class="ml-auto w-8 h-8 rounded-lg hover:bg-muted flex items-center justify-center text-muted-foreground"><i class="fas fa-times"></i></button>
+        </div>
+        <div id="evtDetBody" class="px-5 pb-4 space-y-2"></div>
+        <div class="px-5 pb-5 flex items-center gap-2">
+            <button onclick="deleteEventFromDetails()" title="Delete" class="w-11 shrink-0 inline-flex items-center justify-center h-10 rounded-xl bg-destructive/10 text-destructive hover:bg-destructive hover:text-destructive-foreground transition-colors"><i class="fas fa-trash"></i></button>
+            <button onclick="editFromDetails()" class="inline-flex items-center justify-center gap-2 h-10 px-5 text-sm font-semibold rounded-xl bg-[#dfe3fd] text-[#4355f9] hover:bg-[#d2d9fb] transition-colors"><i class="fas fa-pen text-[11px]"></i> Edit</button>
+            <button onclick="closeEventDetails()" class="ml-auto h-10 px-6 text-sm font-medium rounded-xl bg-[#f4f6f9] text-foreground hover:bg-[#e8ebf0] transition-colors">Close</button>
+        </div>
+    </div>
+</div>
+
+<!-- Recurring edit scope prompt -->
+<div id="recurEditScope" class="hidden fixed inset-0 z-[3100] flex items-center justify-center p-4">
+    <div class="absolute inset-0 bg-black/40" onclick="closeRecurScope()"></div>
+    <div class="relative bg-white rounded-2xl shadow-xl w-full max-w-[360px]">
+        <div class="px-5 pt-5 pb-1">
+            <h2 id="recurScopeTitle" class="text-base font-bold text-foreground">Edit repeating route</h2>
+            <p id="recurScopeDesc" class="text-xs text-muted-foreground mt-1">This route repeats. Apply your changes to:</p>
+        </div>
+        <div class="px-5 pb-5 pt-3 flex flex-col gap-2">
+            <button onclick="applyScope('this')" class="w-full h-11 px-4 text-left text-sm font-medium rounded-xl bg-[#f4f6f9] text-foreground hover:bg-[#e8ebf0] transition-colors"><i class="fas fa-location-dot text-muted-foreground mr-2"></i> This instance only</button>
+            <button id="recurScopeFollowBtn" onclick="applyScope('following')" class="w-full h-11 px-4 text-left text-sm font-semibold rounded-xl transition-colors" data-base="#dfe3fd" data-hover="#d2d9fb" onmouseover="this.style.background=this.dataset.hover" onmouseout="this.style.background=this.dataset.base"><i class="fas fa-forward mr-2"></i> This and all following</button>
+            <button onclick="closeRecurScope()" class="w-full h-10 text-sm font-medium rounded-xl text-muted-foreground hover:bg-muted transition-colors">Cancel</button>
+        </div>
+    </div>
+</div>
+
 <!-- Toast -->
 <div class="toast fixed bottom-6 left-1/2 -translate-x-1/2 bg-foreground text-background px-6 py-3 rounded-lg text-sm z-[10000] opacity-0 transition-opacity pointer-events-none shadow-lg" id="toast"></div>
 
@@ -374,24 +508,23 @@
 // ========== State ==========
 const state = {
     waypoints: [],
-    vehicles: [],
-    direction: 'one-way',
-    frequency: 'single',
-    recurrenceDays: ['Mon', 'Wed', 'Fri'],
-    scheduleEnabled: false,
-    stopSchedules: {},
+    savedRoutes: [],
     followRoute: true,
+    timeDeviation: 10,
+    timeUnit: 'min',
+    distanceDeviation: 2,
+    lateThreshold: 15,
     mapClickMode: false,
     routeEditPoints: [],
     routeEditMarkers: [],
     hitLayers: [],
     routeLayer: null,
     returnRouteLayer: null,
+    routeGen: 0,
     markers: {},
 };
 
 let nextWpId = 1;
-let nextVehicleId = 1;
 const dragState = { dragIndex: -1 };
 
 // ========== Sanitization helpers ==========
@@ -447,7 +580,7 @@ map.on('click', function(e) {
 // ========== Waypoint Management ==========
 function addWaypoint(lat, lng, name) {
     var id = nextWpId++;
-    var wp = { id: id, lat: parseFloat(lat), lng: parseFloat(lng), name: name, type: 'via' };
+    var wp = { id: id, lat: parseFloat(lat), lng: parseFloat(lng), name: name, type: 'via', travelTime: null, stopTime: 10 };
     if (state.waypoints.length >= 2) {
         var bestIdx = findBestInsertionIndex(wp);
         state.waypoints.splice(bestIdx, 0, wp);
@@ -457,7 +590,6 @@ function addWaypoint(lat, lng, name) {
     recalcWaypointTypes();
     renderWaypoints();
     updateMarkers();
-    updateStopSchedules();
     if (state.waypoints.length >= 2) {
         calculateRoute();
     }
@@ -498,11 +630,9 @@ function recalcWaypointTypes() {
 
 function removeWaypoint(id) {
     state.waypoints = state.waypoints.filter(function(w) { return w.id !== id; });
-    delete state.stopSchedules[id];
     recalcWaypointTypes();
     renderWaypoints();
     updateMarkers();
-    updateStopSchedules();
     if (state.waypoints.length >= 2) { calculateRoute(); } else { clearRoute(); }
 }
 
@@ -516,7 +646,101 @@ function moveWaypoint(id, dir) {
     recalcWaypointTypes();
     renderWaypoints();
     updateMarkers();
-    updateStopSchedules();
+}
+
+// ========== Waypoint timing helpers ==========
+function formatDuration(mins) {
+    mins = Math.max(0, Math.round(mins || 0));
+    var h = Math.floor(mins / 60), m = mins % 60;
+    if (h > 0 && m > 0) return h + 'h ' + m + 'm';
+    if (h > 0) return h + 'h';
+    return m + 'm';
+}
+
+// Round minutes up to the next 5 (e.g. 51 -> 55)
+function roundUp5(mins) { return Math.ceil((mins || 0) / 5) * 5; }
+
+function makeMinuteInput(value, placeholder, tooltip, onCommit) {
+    var inp = createEl('input', {
+        type: 'number', min: '0', step: '1',
+        className: 'w-[52px] h-6 px-1 text-[11px] font-medium text-center text-foreground bg-white border border-black/[0.07] rounded-md outline-none transition-colors focus:border-ring/40 focus:ring-2 focus:ring-ring/20',
+        placeholder: placeholder || '', title: tooltip || ''
+    });
+    if (value !== null && value !== undefined && value !== '') inp.value = String(value);
+    // Prevent input interaction from triggering waypoint drag-to-reorder
+    inp.addEventListener('mousedown', function(e) { e.stopPropagation(); });
+    inp.addEventListener('click', function(e) { e.stopPropagation(); });
+    inp.addEventListener('change', function() { onCommit(inp.value); });
+    inp.addEventListener('keydown', function(ke) { if (ke.key === 'Enter') { ke.preventDefault(); inp.blur(); } });
+    return inp;
+}
+
+function updateTravelTime(id, val) {
+    var wp = state.waypoints.find(function(w) { return w.id === id; });
+    if (!wp) return;
+    var n = parseInt(val, 10);
+    wp.travelTime = isNaN(n) ? null : Math.max(0, n);
+    renderWaypoints();
+    showRouteSummary(state.lastRoute);
+}
+
+function updateStopTime(id, val) {
+    var wp = state.waypoints.find(function(w) { return w.id === id; });
+    if (!wp) return;
+    var n = parseInt(val, 10);
+    wp.stopTime = isNaN(n) ? 0 : Math.max(0, n);
+    renderWaypoints();
+    showRouteSummary(state.lastRoute);
+}
+
+// Fill each waypoint's travel increment (minutes from the previous stop) from the OSRM route legs
+function assignTravelTimesFromLegs(route) {
+    if (!route || !route.legs) return;
+    var wpIndices = [];
+    var idx = 0;
+    for (var i = 0; i < state.waypoints.length; i++) {
+        wpIndices.push(idx);
+        idx += 1;
+        var segEdits = state.routeEditPoints.filter(function(ep) { return ep.segmentIndex === i; });
+        idx += segEdits.length;
+    }
+    state.waypoints.forEach(function(wp, i) {
+        if (i === 0) { wp.travelTime = 0; return; }
+        var from = wpIndices[i - 1], to = wpIndices[i];
+        var sum = 0;
+        for (var l = from; l < to; l++) { if (route.legs[l]) sum += route.legs[l].duration; }
+        wp.travelTime = roundUp5(sum / 60);
+    });
+}
+
+// Thin "leg" card placed between two location cards: travel increment into this stop + its dwell time
+function buildLegConnector(wp) {
+    var connector = createEl('div', { className: 'waypoint-leg flex items-center justify-between gap-3 px-3 py-1.5 bg-[#e2e7f0] rounded-lg' });
+
+    var travelWrap = createEl('div', { className: 'inline-flex items-center gap-1.5 min-w-0' });
+    travelWrap.appendChild(createEl('i', { className: 'fas fa-arrow-down-long text-primary/60 text-[10px]' }));
+    travelWrap.appendChild(createEl('span', { className: 'text-[10px] font-medium text-muted-foreground', textContent: '+' }));
+    travelWrap.appendChild(makeMinuteInput(wp.travelTime, 'auto', 'Auto-calculated travel time from the previous stop (editable)', (function(id) {
+        return function(val) { updateTravelTime(id, val); };
+    })(wp.id)));
+    travelWrap.appendChild(createEl('span', { className: 'text-[10px] text-muted-foreground', textContent: 'min' }));
+    if (wp.travelTime != null && wp.travelTime >= 60) {
+        travelWrap.appendChild(createEl('span', { className: 'text-[10px] text-muted-foreground/60 whitespace-nowrap', textContent: '(' + formatDuration(wp.travelTime) + ')' }));
+    }
+    connector.appendChild(travelWrap);
+
+    if (wp.type === 'via') {
+        var stopWrap = createEl('div', { className: 'inline-flex items-center gap-1.5 shrink-0' });
+        stopWrap.appendChild(createEl('i', { className: 'fas fa-hourglass-half text-primary/60 text-[10px]' }));
+        stopWrap.appendChild(createEl('span', { className: 'text-[10px] font-medium text-muted-foreground', textContent: 'Stop' }));
+        stopWrap.appendChild(makeMinuteInput(wp.stopTime, '0', 'Time to wait at this stop for passengers', (function(id) {
+            return function(val) { updateStopTime(id, val); };
+        })(wp.id)));
+        stopWrap.appendChild(createEl('span', { className: 'text-[10px] text-muted-foreground', textContent: 'min' }));
+        connector.appendChild(stopWrap);
+    }
+
+    return connector;
 }
 
 function renderWaypoints() {
@@ -627,9 +851,11 @@ function renderWaypoints() {
             recalcWaypointTypes();
             renderWaypoints();
             updateMarkers();
-            updateStopSchedules();
             if (state.waypoints.length >= 2) calculateRoute();
         });
+
+        // Leg connector sits between the previous location card and this one (travel into this stop + its dwell)
+        if (i > 0) list.appendChild(buildLegConnector(wp));
 
         item.appendChild(handle);
         item.appendChild(icon);
@@ -667,7 +893,6 @@ function updateMarkers() {
                 waypoint.lng = pos.lng;
                 waypoint.name = 'Custom Point (' + pos.lat.toFixed(4) + ', ' + pos.lng.toFixed(4) + ')';
                 renderWaypoints();
-                updateStopSchedules();
                 if (state.routeLayer) calculateRoute();
             };
         })(wp));
@@ -741,338 +966,35 @@ function setToggle(groupId, el) {
     var group = document.getElementById(groupId);
     group.querySelectorAll('.toggle-option').forEach(function(o) { o.classList.remove('active'); });
     el.classList.add('active');
-    if (groupId === 'directionToggle') { state._prevDirection = state.direction; state.direction = el.dataset.value; if (state.routeLayer) calculateRoute(); if (state.scheduleEnabled) updateStopSchedules(); state._prevDirection = null; }
-    if (groupId === 'frequencyToggle') { state.frequency = el.dataset.value; document.getElementById('recurrenceConfig').classList.toggle('visible', state.frequency === 'recurrent'); }
     if (groupId === 'followRouteToggle') { state.followRoute = el.dataset.value === 'on'; if (state.routeLayer) updateRouteStyle(); }
+    if (groupId === 'timeUnitToggle') { state.timeUnit = el.dataset.value; }
 }
 
-function toggleDay(btn) {
-    btn.classList.toggle('active');
-    state.recurrenceDays = [];
-    document.querySelectorAll('.day-btn.active').forEach(function(b) { state.recurrenceDays.push(b.dataset.day); });
+// ========== Route Configuration params ==========
+function updateTimeDeviation() {
+    var v = parseFloat(document.getElementById('timeDeviation').value);
+    state.timeDeviation = isNaN(v) ? 0 : Math.max(0, v);
 }
 
-// ========== Vehicles ==========
-var availableVehicles = [
-    { id: 'v1', type: 'bus', plate: 'MDA 101', name: 'Mercedes Sprinter MDA101' },
-    { id: 'v2', type: 'bus', plate: 'KLR 202', name: 'Volvo 7900 KLR202' },
-    { id: 'v3', type: 'bus', plate: 'BNT 303', name: 'MAN Lion\'s City BNT303' },
-    { id: 'v4', type: 'minibus', plate: 'PRX 404', name: 'Ford Transit PRX404' },
-    { id: 'v5', type: 'car', plate: 'GHJ 505', name: 'Toyota Corolla GHJ505' },
-    { id: 'v6', type: 'trolley', plate: 'TRL 606', name: 'Škoda 24Tr TRL606' },
-    { id: 'v7', type: 'bus', plate: 'VLN 707', name: 'Irisbus Citelis VLN707' },
-    { id: 'v8', type: 'car', plate: 'QWE 808', name: 'Dacia Logan QWE808' },
-    { id: 'v9', type: 'minibus', plate: 'RTY 909', name: 'Mercedes Vito RTY909' },
-    { id: 'v10', type: 'bus', plate: 'UIO 110', name: 'Solaris Urbino UIO110' },
-    { id: 'v11', type: 'car', plate: 'ASD 211', name: 'Volkswagen Passat ASD211' },
-    { id: 'v12', type: 'trolley', plate: 'FGH 312', name: 'BKM 321 FGH312' },
-    { id: 'v13', type: 'minibus', plate: 'JKL 413', name: 'Iveco Daily JKL413' },
-    { id: 'v14', type: 'car', plate: 'ZXC 514', name: 'Renault Megane ZXC514' },
-    { id: 'v15', type: 'bus', plate: 'VBN 615', name: 'MAZ 203 VBN615' },
-    { id: 'v16', type: 'car', plate: 'MNB 716', name: 'Skoda Octavia MNB716' },
-    { id: 'v17', type: 'minibus', plate: 'PLK 817', name: 'Peugeot Boxer PLK817' },
-    { id: 'v18', type: 'bus', plate: 'OIU 918', name: 'Neoplan Cityliner OIU918' },
-    { id: 'v19', type: 'trolley', plate: 'YTR 119', name: 'Belkommunmash 420 YTR119' },
-    { id: 'v20', type: 'car', plate: 'EWQ 220', name: 'Hyundai Tucson EWQ220' },
-];
-
-var vehicleDropdownOpen = false;
-
-function toggleVehicle(vehicleId) {
-    var idx = state.vehicles.findIndex(function(v) { return v.id === vehicleId; });
-    if (idx >= 0) {
-        state.vehicles.splice(idx, 1);
-    } else {
-        var veh = availableVehicles.find(function(v) { return v.id === vehicleId; });
-        if (veh) state.vehicles.push(Object.assign({}, veh));
-    }
-    renderVehicleChips();
-    renderVehicleDropdown();
-    updateSummaryVehicles();
+function updateDistanceDeviation() {
+    var v = parseInt(document.getElementById('distanceDeviation').value, 10);
+    state.distanceDeviation = isNaN(v) ? 0 : Math.max(0, v);
 }
 
-function removeVehicle(id) {
-    state.vehicles = state.vehicles.filter(function(v) { return v.id !== id; });
-    renderVehicleChips();
-    renderVehicleDropdown();
-    updateSummaryVehicles();
-}
-
-function updateSummaryVehicles() {
-    var el = document.getElementById('summaryVehicleCount');
-    if (el) el.textContent = state.vehicles.length;
-}
-
-function renderVehicleChips() {
-    var container = document.getElementById('vehicleChips');
-    container.replaceChildren();
-    if (state.vehicles.length === 0) {
-        container.appendChild(createEl('div', { className: 'text-xs text-muted-foreground py-1', textContent: 'No vehicles attached' }));
-        return;
-    }
-    var iconMap = { car: 'fa-car', bus: 'fa-bus', trolley: 'fa-bus', minibus: 'fa-van-shuttle' };
-    state.vehicles.forEach(function(v) {
-        var chip = createEl('div', { className: 'inline-flex items-center gap-1.5 h-7 pl-2 pr-1 bg-[#f4f6f9] rounded-lg text-xs font-medium text-foreground' });
-        chip.appendChild(createEl('i', { className: 'fas ' + (iconMap[v.type] || 'fa-car') + ' text-muted-foreground text-[10px]' }));
-        chip.appendChild(createEl('span', { textContent: v.name }));
-        var removeBtn = createEl('button', { className: 'w-5 h-5 flex items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive text-muted-foreground transition-colors text-[10px]' });
-        removeBtn.appendChild(createEl('i', { className: 'fas fa-times' }));
-        removeBtn.addEventListener('click', (function(vid) { return function(e) { e.stopPropagation(); removeVehicle(vid); }; })(v.id));
-        chip.appendChild(removeBtn);
-        container.appendChild(chip);
-    });
-}
-
-function openVehicleDropdown() {
-    vehicleDropdownOpen = true;
-    renderVehicleDropdown();
-    document.getElementById('vehicleDropdown').classList.remove('hidden');
-}
-
-function closeVehicleDropdown() {
-    vehicleDropdownOpen = false;
-    document.getElementById('vehicleDropdown').classList.add('hidden');
-}
-
-function filterVehicles() {
-    renderVehicleDropdown();
-    document.getElementById('vehicleDropdown').classList.remove('hidden');
-}
-
-function renderVehicleDropdown() {
-    var dropdown = document.getElementById('vehicleDropdown');
-    dropdown.replaceChildren();
-    var query = document.getElementById('vehicleSearch').value.toLowerCase().trim();
-    var iconMap = { car: 'fa-car', bus: 'fa-bus', trolley: 'fa-bus', minibus: 'fa-van-shuttle' };
-    var typeLabels = { car: 'Car', bus: 'Bus', trolley: 'Trolleybus', minibus: 'Minibus' };
-    var filtered = availableVehicles.filter(function(v) {
-        if (!query) return true;
-        return v.name.toLowerCase().indexOf(query) >= 0 || v.plate.toLowerCase().indexOf(query) >= 0 || typeLabels[v.type].toLowerCase().indexOf(query) >= 0;
-    });
-    if (filtered.length === 0) {
-        dropdown.appendChild(createEl('div', { className: 'px-3 py-2 text-xs text-muted-foreground', textContent: 'No vehicles found' }));
-        return;
-    }
-    filtered.forEach(function(v) {
-        var isSelected = state.vehicles.some(function(sv) { return sv.id === v.id; });
-        var item = createEl('div', { className: 'flex items-center gap-2 px-3 py-2 text-xs cursor-pointer hover:bg-muted transition-colors ' + (isSelected ? 'bg-primary/5' : '') });
-        item.appendChild(createEl('i', { className: 'fas ' + iconMap[v.type] + ' text-muted-foreground text-[11px] w-4 text-center' }));
-        var info = createEl('div', { className: 'flex-1' }, [
-            createEl('span', { className: 'font-medium text-foreground', textContent: v.name }),
-        ]);
-        item.appendChild(info);
-        if (isSelected) {
-            item.appendChild(createEl('i', { className: 'fas fa-check text-primary text-[11px]' }));
-        }
-        item.addEventListener('click', (function(vid) { return function() { toggleVehicle(vid); document.getElementById('vehicleSearch').value = ''; }; })(v.id));
-        dropdown.appendChild(item);
-    });
-}
-
-// Close dropdown on outside click
-document.addEventListener('click', function(e) {
-    var combobox = document.getElementById('vehicleCombobox');
-    if (combobox && !combobox.contains(e.target)) {
-        closeVehicleDropdown();
-    }
-});
-
-function renderVehicles() { renderVehicleChips(); }
-
-// ========== Schedule ==========
-function toggleSchedule() {
-    state.scheduleEnabled = document.getElementById('scheduleEnabled').checked;
-    document.getElementById('scheduleDetails').classList.toggle('visible', state.scheduleEnabled);
-    if (state.scheduleEnabled) updateStopSchedules();
-}
-
-function updateStopSchedules() {
-    const list = document.getElementById('stopScheduleList');
-    list.replaceChildren();
-    if (state.waypoints.length === 0) {
-        list.appendChild(createEl('div', { className: 'text-xs text-muted-foreground text-center py-2', textContent: 'Add waypoints to configure schedule' }));
-        return;
-    }
-    state.waypoints.forEach(function(wp, i) {
-        if (!state.stopSchedules[wp.id]) {
-            state.stopSchedules[wp.id] = [{ from: String(8 + i).padStart(2, '0') + ':00', to: String(8 + i).padStart(2, '0') + ':30' }];
-        }
-        // Migrate old format { from, to } to array
-        if (!Array.isArray(state.stopSchedules[wp.id])) {
-            state.stopSchedules[wp.id] = [state.stopSchedules[wp.id]];
-        }
-        // Two-way: ensure at least 2 slots
-        if (state.direction === 'two-way' && state.stopSchedules[wp.id].length < 2) {
-            var first = state.stopSchedules[wp.id][0];
-            var retH = Math.min(23, parseInt(first.from.split(':')[0]) + 4);
-            var retM = first.from.split(':')[1];
-            var retToH = Math.min(23, parseInt(first.to.split(':')[0]) + 4);
-            var retToM = first.to.split(':')[1];
-            state.stopSchedules[wp.id].push({ from: String(retH).padStart(2, '0') + ':' + retM, to: String(retToH).padStart(2, '0') + ':' + retToM });
-        }
-        // One-way: when switching from two-way, strip return slots (every 2nd slot)
-        if (state.direction === 'one-way' && state._prevDirection === 'two-way' && state.stopSchedules[wp.id].length > 1) {
-            var outbound = [];
-            for (var si = 0; si < state.stopSchedules[wp.id].length; si += 2) {
-                outbound.push(state.stopSchedules[wp.id][si]);
-            }
-            state.stopSchedules[wp.id] = outbound;
-        }
-        var slots = state.stopSchedules[wp.id];
-
-        var item = createEl('div', { className: 'flex flex-col gap-1.5 px-2.5 py-2 bg-white rounded-xl' });
-
-        // Header row: name + add button
-        var header = createEl('div', { className: 'flex items-center gap-2' });
-        var dotColor = wp.type === 'start' ? '\uD83D\uDFE2' : wp.type === 'end' ? '\uD83D\uDD34' : '\uD83D\uDFE1';
-        var nameEl = createEl('div', { className: 'flex-1 text-xs font-medium text-foreground', textContent: dotColor + ' ' + wp.name });
-        var addBtn = createEl('button', { className: 'w-5 h-5 flex items-center justify-center rounded text-muted-foreground hover:bg-primary/10 hover:text-primary transition-colors text-[10px]', title: 'Add time slot' });
-        addBtn.appendChild(createEl('i', { className: 'fas fa-plus' }));
-        addBtn.addEventListener('click', (function(wid) { return function() { addTimeSlot(wid); }; })(wp.id));
-        header.appendChild(nameEl);
-        header.appendChild(addBtn);
-        item.appendChild(header);
-
-        // Time slots
-        var isTwoWay = state.direction === 'two-way';
-
-        function makeTimeInputs(slot, si) {
-            var fromInput = createEl('input', { type: 'text', className: 'w-[46px] h-7 px-1 text-xs text-center bg-[#f4f6f9] border-0 rounded-lg outline-none focus:ring-2 focus:ring-ring/20', value: slot.from, placeholder: 'HH:MM', maxLength: 5 });
-            fromInput.addEventListener('blur', (function(wid, idx) { return function(e) { e.target.value = formatTimeInput(e.target.value); updateScheduleTime(wid, idx, 'from', e.target.value); }; })(wp.id, si));
-            fromInput.addEventListener('click', timeFieldClick);
-            var toInput = createEl('input', { type: 'text', className: 'w-[46px] h-7 px-1 text-xs text-center bg-[#f4f6f9] border-0 rounded-lg outline-none focus:ring-2 focus:ring-ring/20', value: slot.to, placeholder: 'HH:MM', maxLength: 5 });
-            toInput.addEventListener('blur', (function(wid, idx) { return function(e) { e.target.value = formatTimeInput(e.target.value); updateScheduleTime(wid, idx, 'to', e.target.value); }; })(wp.id, si));
-            toInput.addEventListener('click', timeFieldClick);
-            return { from: fromInput, to: toInput };
-        }
-
-        if (isTwoWay && slots.length >= 2) {
-            // First row: outbound → and return ← on same line
-            var row = createEl('div', { className: 'flex items-center gap-1' });
-            var outIcon = createEl('div', { className: 'w-4 h-4 rounded-full bg-green-600 flex items-center justify-center shrink-0', title: 'Outbound' });
-            outIcon.appendChild(createEl('i', { className: 'fas fa-arrow-down text-[7px] text-white' }));
-            row.appendChild(outIcon);
-            var out = makeTimeInputs(slots[0], 0);
-            row.appendChild(out.from);
-            row.appendChild(createEl('span', { className: 'text-[10px] text-muted-foreground', textContent: '-' }));
-            row.appendChild(out.to);
-            var retIcon = createEl('div', { className: 'w-4 h-4 rounded-full bg-primary flex items-center justify-center shrink-0 ml-1', title: 'Return' });
-            retIcon.appendChild(createEl('i', { className: 'fas fa-arrow-up text-[7px] text-white' }));
-            row.appendChild(retIcon);
-            var ret = makeTimeInputs(slots[1], 1);
-            row.appendChild(ret.from);
-            row.appendChild(createEl('span', { className: 'text-[10px] text-muted-foreground', textContent: '-' }));
-            row.appendChild(ret.to);
-            item.appendChild(row);
-            // Extra slot pairs (beyond the first 2), paired as outbound+return
-            for (var si = 2; si < slots.length; si += 2) {
-                (function(idx) {
-                    var extraRow = createEl('div', { className: 'flex items-center gap-1' });
-                    var outIcon2 = createEl('div', { className: 'w-4 h-4 rounded-full bg-green-600 flex items-center justify-center shrink-0', title: 'Outbound' });
-                    outIcon2.appendChild(createEl('i', { className: 'fas fa-arrow-down text-[7px] text-white' }));
-                    extraRow.appendChild(outIcon2);
-                    var ext = makeTimeInputs(slots[idx], idx);
-                    extraRow.appendChild(ext.from);
-                    extraRow.appendChild(createEl('span', { className: 'text-[10px] text-muted-foreground', textContent: '-' }));
-                    extraRow.appendChild(ext.to);
-                    if (idx + 1 < slots.length) {
-                        var retIcon2 = createEl('div', { className: 'w-4 h-4 rounded-full bg-primary flex items-center justify-center shrink-0 ml-1', title: 'Return' });
-                        retIcon2.appendChild(createEl('i', { className: 'fas fa-arrow-up text-[7px] text-white' }));
-                        extraRow.appendChild(retIcon2);
-                        var ext2 = makeTimeInputs(slots[idx + 1], idx + 1);
-                        extraRow.appendChild(ext2.from);
-                        extraRow.appendChild(createEl('span', { className: 'text-[10px] text-muted-foreground', textContent: '-' }));
-                        extraRow.appendChild(ext2.to);
-                    }
-                    var removeSlotBtn = createEl('button', { className: 'w-5 h-5 flex items-center justify-center rounded text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors text-[10px] ml-auto', title: 'Remove time pair' });
-                    removeSlotBtn.appendChild(createEl('i', { className: 'fas fa-times' }));
-                    removeSlotBtn.addEventListener('click', function() { removeTimeSlotPair(wp.id, idx); });
-                    extraRow.appendChild(removeSlotBtn);
-                    item.appendChild(extraRow);
-                })(si);
-            }
-        } else {
-            // One-way: each slot on its own row
-            slots.forEach(function(slot, si) {
-                var row = createEl('div', { className: 'flex items-center gap-1' });
-                var inputs = makeTimeInputs(slot, si);
-                row.appendChild(inputs.from);
-                row.appendChild(createEl('span', { className: 'text-[11px] text-muted-foreground', textContent: 'to' }));
-                row.appendChild(inputs.to);
-                if (slots.length > 1) {
-                    var removeSlotBtn = createEl('button', { className: 'w-5 h-5 flex items-center justify-center rounded text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors text-[10px] ml-auto', title: 'Remove time slot' });
-                    removeSlotBtn.appendChild(createEl('i', { className: 'fas fa-times' }));
-                    removeSlotBtn.addEventListener('click', (function(idx) { return function() { removeTimeSlot(wp.id, idx); }; })(si));
-                    row.appendChild(removeSlotBtn);
-                }
-                item.appendChild(row);
-            });
-        }
-
-        list.appendChild(item);
-    });
-}
-
-function timeFieldClick(e) {
-    var el = e.target;
-    var pos = el.selectionStart;
-    requestAnimationFrame(function() {
-        if (pos < 3) { el.setSelectionRange(0, 2); }
-        else { el.setSelectionRange(3, 5); }
-    });
-}
-
-function formatTimeInput(val) {
-    var clean = val.replace(/[^0-9:]/g, '');
-    if (!clean) return '00:00';
-    var parts = clean.split(':');
-    var h = Math.min(23, Math.max(0, parseInt(parts[0]) || 0));
-    var m = Math.min(59, Math.max(0, parseInt(parts[1]) || 0));
-    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
-}
-
-function updateScheduleTime(wpId, slotIndex, field, value) {
-    if (!state.stopSchedules[wpId]) state.stopSchedules[wpId] = [{ from: '08:00', to: '08:30' }];
-    state.stopSchedules[wpId][slotIndex][field] = value;
-}
-
-function addTimeSlot(wpId) {
-    if (!state.stopSchedules[wpId]) return;
-    var slots = state.stopSchedules[wpId];
-    var last = slots[slots.length - 1];
-    var nextH = Math.min(23, parseInt(last.from.split(':')[0]) + 4);
-    var nextM = last.from.split(':')[1];
-    var nextToH = Math.min(23, parseInt(last.to.split(':')[0]) + 4);
-    var nextToM = last.to.split(':')[1];
-    slots.push({ from: String(nextH).padStart(2, '0') + ':' + nextM, to: String(nextToH).padStart(2, '0') + ':' + nextToM });
-    if (state.direction === 'two-way') {
-        var retH = Math.min(23, nextH + 4);
-        var retToH = Math.min(23, nextToH + 4);
-        slots.push({ from: String(retH).padStart(2, '0') + ':' + nextM, to: String(retToH).padStart(2, '0') + ':' + nextToM });
-    }
-    updateStopSchedules();
-}
-
-function removeTimeSlot(wpId, slotIndex) {
-    if (!state.stopSchedules[wpId]) return;
-    state.stopSchedules[wpId].splice(slotIndex, 1);
-    updateStopSchedules();
-}
-
-function removeTimeSlotPair(wpId, slotIndex) {
-    if (!state.stopSchedules[wpId]) return;
-    // Remove the pair (outbound + return)
-    var count = (slotIndex + 1 < state.stopSchedules[wpId].length) ? 2 : 1;
-    state.stopSchedules[wpId].splice(slotIndex, count);
-    updateStopSchedules();
+function updateLateThreshold() {
+    var v = parseInt(document.getElementById('lateThreshold').value, 10);
+    state.lateThreshold = isNaN(v) ? 0 : Math.max(0, v);
 }
 
 // ========== Routing (OSRM) ==========
 function clearRoute() {
+    state.routeGen++; // cancel any in-flight route calculation
     if (state.routeLayer) { map.removeLayer(state.routeLayer); state.routeLayer = null; }
     if (state.returnRouteLayer) { map.removeLayer(state.returnRouteLayer); state.returnRouteLayer = null; }
     state.hitLayers.forEach(function(l) { map.removeLayer(l); });
     state.hitLayers = [];
+    // Sweep any stray route overlays (defensive against orphaned layers)
+    map.eachLayer(function(l) { if (l instanceof L.GeoJSON || l instanceof L.Polyline) map.removeLayer(l); });
     clearEditMarkers();
     state.routeEditPoints = [];
     document.getElementById('routeInfo').classList.remove('visible');
@@ -1131,11 +1053,13 @@ async function recalculateWithEdits() {
     state.hitLayers.forEach(function(l) { map.removeLayer(l); });
     state.hitLayers = [];
     clearEditMarkers();
+    var gen = ++state.routeGen;
     var allPoints = buildRoutingPoints();
     var coords = allPoints.map(function(p) { return p.lng + ',' + p.lat; }).join(';');
     try {
         var resp = await fetch('https://router.project-osrm.org/route/v1/driving/' + coords + '?overview=full&geometries=geojson&steps=true');
         var data = await resp.json();
+        if (gen !== state.routeGen) return; // superseded by a newer calculation or a clear
         if (data.code !== 'Ok' || !data.routes.length) { showToast('Could not reroute.'); return; }
         var route = data.routes[0];
         var editRouteStyle = state.followRoute
@@ -1151,18 +1075,12 @@ async function recalculateWithEdits() {
         var hitLayer = L.geoJSON(route.geometry, { style: { color: 'transparent', weight: 20, opacity: 0 }, interactive: true }).addTo(map);
         hitLayer.on('click', handleRouteClick);
         state.hitLayers.push(hitLayer);
-        if (state.direction === 'two-way') {
-            var revCoords = allPoints.slice().reverse().map(function(p) { return p.lng + ',' + p.lat; }).join(';');
-            var revResp = await fetch('https://router.project-osrm.org/route/v1/driving/' + revCoords + '?overview=full&geometries=geojson');
-            var revData = await revResp.json();
-            if (revData.code === 'Ok' && revData.routes.length) {
-                state.returnRouteLayer = L.geoJSON(revData.routes[0].geometry, { style: { color: 'hsl(0, 84.2%, 60.2%)', weight: 4, opacity: 0.65, dashArray: '10, 8' } }).addTo(map);
-            }
-        }
         var dist = (route.distance / 1000).toFixed(1);
-        var dur = Math.round(route.duration / 60);
+        var dur = roundUp5(route.duration / 60);
         document.getElementById('routeDistance').textContent = dist + ' km';
         document.getElementById('routeDuration').textContent = dur + ' min';
+        assignTravelTimesFromLegs(route);
+        renderWaypoints();
         showRouteSummary(route);
         renderEditMarkers(route.geometry.coordinates);
     } catch (err) { showToast('Rerouting error: ' + err.message); }
@@ -1201,10 +1119,12 @@ async function calculateRoute() {
     document.getElementById('routeInfo').classList.remove('visible');
     document.getElementById('routeSummary').classList.remove('visible');
     showToast('Calculating route...');
+    var gen = ++state.routeGen;
     var coords = state.waypoints.map(function(w) { return w.lng + ',' + w.lat; }).join(';');
     try {
         var resp = await fetch('https://router.project-osrm.org/route/v1/driving/' + coords + '?overview=full&geometries=geojson&steps=true');
         var data = await resp.json();
+        if (gen !== state.routeGen) return; // a newer calculation or a clear superseded this one
         if (data.code !== 'Ok' || !data.routes.length) { showToast('Could not find a route.'); return; }
         var route = data.routes[0];
         var geojson = route.geometry;
@@ -1221,121 +1141,48 @@ async function calculateRoute() {
         var hitLayer = L.geoJSON(geojson, { style: { color: 'transparent', weight: 20, opacity: 0 }, interactive: true }).addTo(map);
         hitLayer.on('click', handleRouteClick);
         state.hitLayers.push(hitLayer);
-        if (state.direction === 'two-way') {
-            var revCoords = state.waypoints.slice().reverse().map(function(w) { return w.lng + ',' + w.lat; }).join(';');
-            var revResp = await fetch('https://router.project-osrm.org/route/v1/driving/' + revCoords + '?overview=full&geometries=geojson');
-            var revData = await revResp.json();
-            if (revData.code === 'Ok' && revData.routes.length) {
-                state.returnRouteLayer = L.geoJSON(revData.routes[0].geometry, { style: { color: 'hsl(0, 84.2%, 60.2%)', weight: 4, opacity: 0.65, dashArray: '10, 8' } }).addTo(map);
-            }
-        }
         var allLayers = [state.routeLayer];
         if (state.returnRouteLayer) allLayers.push(state.returnRouteLayer);
         map.fitBounds(L.featureGroup(allLayers).getBounds().pad(0.1));
         var dist = (route.distance / 1000).toFixed(1);
-        var dur = Math.round(route.duration / 60);
+        var dur = roundUp5(route.duration / 60);
         document.getElementById('routeDistance').textContent = dist + ' km';
         document.getElementById('routeDuration').textContent = dur + ' min';
         document.getElementById('routeInfo').classList.add('visible');
+        assignTravelTimesFromLegs(route);
+        renderWaypoints();
         showRouteSummary(route);
-        autoCalculateSchedule(route);
         showToast('Route: ' + dist + ' km, ~' + dur + ' min. Click route to deviate.');
     } catch (err) { showToast('Routing error: ' + err.message); }
 }
 
-function roundUpTo15(minutes) {
-    return Math.ceil(minutes / 15) * 15;
-}
-
-function minutesToTime(totalMinutes) {
-    var h = Math.floor(totalMinutes / 60) % 24;
-    var m = totalMinutes % 60;
-    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
-}
-
-function autoCalculateSchedule(route) {
-    if (!route.legs || route.legs.length === 0) return;
-    var isTwoWay = state.direction === 'two-way';
-    var startMinutes = 8 * 60; // default departure at 08:00
-    // Preserve existing first departure if user already set one
-    if (state.stopSchedules[state.waypoints[0].id] && Array.isArray(state.stopSchedules[state.waypoints[0].id]) && state.stopSchedules[state.waypoints[0].id][0]) {
-        var parts = state.stopSchedules[state.waypoints[0].id][0].from.split(':');
-        startMinutes = parseInt(parts[0]) * 60 + parseInt(parts[1]);
-    }
-
-    // Outbound: calculate cumulative time per waypoint
-    var currentMin = startMinutes;
-    state.waypoints.forEach(function(wp, i) {
-        var fromMin = currentMin;
-        var toMin = currentMin + 15; // 15 min threshold window
-        var outSlot = { from: minutesToTime(fromMin), to: minutesToTime(toMin) };
-
-        if (isTwoWay) {
-            // Calculate return time later
-            if (!state.stopSchedules[wp.id] || !Array.isArray(state.stopSchedules[wp.id])) {
-                state.stopSchedules[wp.id] = [outSlot, { from: '00:00', to: '00:00' }];
-            } else {
-                state.stopSchedules[wp.id][0] = outSlot;
-                if (state.stopSchedules[wp.id].length < 2) {
-                    state.stopSchedules[wp.id].push({ from: '00:00', to: '00:00' });
-                }
-            }
-        } else {
-            if (!state.stopSchedules[wp.id] || !Array.isArray(state.stopSchedules[wp.id])) {
-                state.stopSchedules[wp.id] = [outSlot];
-            } else {
-                state.stopSchedules[wp.id][0] = outSlot;
-            }
-        }
-
-        // Add leg duration to next stop (rounded up to 15 min)
-        if (i < route.legs.length) {
-            var legMinutes = roundUpTo15(Math.round(route.legs[i].duration / 60));
-            currentMin += legMinutes;
-        }
-    });
-
-    // Two-way: return trip starts 1 hour after arrival at last stop
-    if (isTwoWay) {
-        var lastWp = state.waypoints[state.waypoints.length - 1];
-        var lastOutbound = state.stopSchedules[lastWp.id][0];
-        var returnParts = lastOutbound.from.split(':');
-        var returnStart = parseInt(returnParts[0]) * 60 + parseInt(returnParts[1]) + 60; // +1 hour
-
-        // Reverse order for return legs
-        var reversedWps = state.waypoints.slice().reverse();
-        var returnMin = returnStart;
-        // We need return leg durations — use outbound legs reversed as approximation
-        var returnLegs = route.legs.slice().reverse();
-        reversedWps.forEach(function(wp, i) {
-            var fromMin = returnMin;
-            var toMin = returnMin + 15;
-            state.stopSchedules[wp.id][1] = { from: minutesToTime(fromMin), to: minutesToTime(toMin) };
-            if (i < returnLegs.length) {
-                var legMinutes = roundUpTo15(Math.round(returnLegs[i].duration / 60));
-                returnMin += legMinutes;
-            }
-        });
-    }
-
-    if (state.scheduleEnabled) updateStopSchedules();
-}
-
 function showRouteSummary(route) {
+    route = route || state.lastRoute;
+    if (!route) return;
+    state.lastRoute = route;
     var dist = (route.distance / 1000).toFixed(1);
-    var dur = Math.round(route.duration / 60);
-    var hours = Math.floor(dur / 60), mins = dur % 60;
-    var timeStr = hours > 0 ? hours + 'h ' + mins + 'm' : mins + 'm';
+
+    // Prefer the (possibly edited) per-stop travel increments; fall back to the raw route duration
+    var haveAll = state.waypoints.length >= 2 && state.waypoints.every(function(w) { return w.travelTime != null; });
+    var travelTotal = haveAll
+        ? state.waypoints.reduce(function(s, w) { return s + (w.travelTime || 0); }, 0)
+        : roundUp5(route.duration / 60);
+    var dwellTotal = state.waypoints.reduce(function(s, w) { return s + (w.type === 'via' ? (w.stopTime || 0) : 0); }, 0);
+
     var container = document.getElementById('summaryContent');
     container.replaceChildren();
+    var timeDevLabel = state.timeDeviation + ' ' + (state.timeUnit === 'hours' ? 'h' : 'min');
     var stats = [
-        ['Distance', dist + ' km'], ['Duration', timeStr],
-        ['Direction', state.direction === 'two-way' ? '\u2194 Two Way' : '\u2192 One Way'],
-        ['Type', state.frequency === 'recurrent' ? '\uD83D\uDD01 Recurrent' : 'Single'],
-        ['Stops', String(state.waypoints.length)], ['Vehicles', String(state.vehicles.length)],
+        ['Distance', dist + ' km'],
+        ['Drive time', formatDuration(travelTotal)],
+        ['Stop dwell', formatDuration(dwellTotal)],
+        ['Total time', formatDuration(travelTotal + dwellTotal)],
+        ['Stops', String(state.waypoints.length)],
+        ['Follow route', state.followRoute ? 'Exact' : 'Flexible'],
+        ['Time deviation', timeDevLabel],
+        ['Distance deviation', state.distanceDeviation + ' km'],
+        ['Late threshold', state.lateThreshold + ' min'],
     ];
-    if (state.frequency === 'recurrent') stats.push(['Days', state.recurrenceDays.join(', ')]);
-    if (state.scheduleEnabled) stats.push(['Schedule', 'Active']);
     stats.forEach(function(pair) {
         container.appendChild(createEl('div', { className: 'flex justify-between py-1' }, [
             createEl('span', { className: 'text-xs text-muted-foreground', textContent: pair[0] }),
@@ -1349,27 +1196,39 @@ function showRouteSummary(route) {
 // ========== Clear All ==========
 function clearAll() {
     state.waypoints = [];
-    state.vehicles = [];
-    state.stopSchedules = {};
-    state.scheduleEnabled = false;
-    document.getElementById('scheduleEnabled').checked = false;
-    document.getElementById('scheduleDetails').classList.remove('visible');
     document.getElementById('routeName').value = '';
     clearRoute();
     Object.values(state.markers).forEach(function(m) { map.removeLayer(m); });
     state.markers = {};
     renderWaypoints();
-    renderVehicles();
-    updateStopSchedules();
     showToast('All cleared');
 }
 
 // ========== Save Route ==========
+function computeRouteDuration() {
+    var travel = state.waypoints.reduce(function(s, w) { return s + (w.travelTime || 0); }, 0);
+    var dwell = state.waypoints.reduce(function(s, w) { return s + (w.type === 'via' ? (w.stopTime || 0) : 0); }, 0);
+    return travel + dwell;
+}
+
 function saveRoute() {
     var name = document.getElementById('routeName').value.trim();
     if (!name) { showToast('Please enter a route name'); return; }
     if (state.waypoints.length < 2) { showToast('Add at least 2 waypoints'); return; }
-    showToast('Route "' + name + '" saved');
+    var tint = routeTints[state.savedRoutes.length % routeTints.length];
+    var saved = {
+        id: 'r' + (nextRouteId++),
+        name: name,
+        durationMin: computeRouteDuration(),
+        distanceKm: state.lastRoute ? (state.lastRoute.distance / 1000) : 0,
+        stops: state.waypoints.length,
+        tint: tint,
+        color: tint.dot,
+        waypoints: state.waypoints.map(function(w) { return { name: w.name, type: w.type }; }),
+    };
+    state.savedRoutes.push(saved);
+    showToast('Route "' + name + '" saved — schedule it below');
+    openCalendar();
 }
 
 // ========== Toast ==========
@@ -1381,9 +1240,731 @@ function showToast(msg) {
     t._timeout = setTimeout(function() { t.classList.remove('show'); }, 3000);
 }
 
+// ========== Calendar: data ==========
+var availableVehicles = [
+    { id: 'v1', name: 'Bus MDA-101', type: 'bus' },
+    { id: 'v2', name: 'Bus KLR-202', type: 'bus' },
+    { id: 'v3', name: 'Minibus PRX-404', type: 'minibus' },
+    { id: 'v4', name: 'Trolley TRL-606', type: 'trolley' },
+    { id: 'v5', name: 'Car GHJ-505', type: 'car' },
+    { id: 'v6', name: 'Bus VLN-707', type: 'bus' },
+    { id: 'v7', name: 'Minibus RTY-909', type: 'minibus' },
+    { id: 'v8', name: 'Bus UIO-110', type: 'bus' },
+];
+// 10 light tints for route boxes (bg + border + a saturated dot). Assigned per route in
+// sequence and reused after 10, so overlapping routes stay visually distinct.
+var routeTints = [
+    { bg: '#dbe8fe', border: '#a9caf9', dot: '#3b82f6' }, // blue
+    { bg: '#d6f0dd', border: '#a6dfb6', dot: '#22c55e' }, // green
+    { bg: '#fdeecb', border: '#f5da93', dot: '#f59e0b' }, // amber
+    { bg: '#fcdde9', border: '#f6bdd5', dot: '#ec4899' }, // pink
+    { bg: '#e7ddfb', border: '#d0c1f5', dot: '#8b5cf6' }, // purple
+    { bg: '#d1f0ee', border: '#a5e2de', dot: '#14b8a6' }, // teal
+    { bg: '#fde3d1', border: '#f9c8a6', dot: '#f97316' }, // orange
+    { bg: '#dfe3fd', border: '#c4ccfa', dot: '#4355f9' }, // indigo
+    { bg: '#e9f4cf', border: '#d3e79f', dot: '#84cc16' }, // lime
+    { bg: '#fcdcdc', border: '#f6bbbb', dot: '#ef4444' }, // red
+];
+var nextRouteId = 1;
+var nextEventId = 1;
+
+var CAL = { view: 'week', anchor: startOfDay(new Date()), events: [], hourHeight: 44 };
+
+// ========== Calendar: date helpers ==========
+function startOfDay(d) { var x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return x; }
+function addMonths(d, n) { var x = new Date(d); x.setMonth(x.getMonth() + n); return x; }
+function sameDay(a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
+function startOfWeek(d) { var x = startOfDay(d); var day = (x.getDay() + 6) % 7; return addDays(x, -day); } // Monday start
+function pad2(n) { return String(n).padStart(2, '0'); }
+function fmtTime(d) { return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+function toDateInput(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+function dayKey(d) { return '' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()); } // comparable 'YYYYMMDD'
+var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+var WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+var REPEAT_LABELS = { none: 'Does not repeat', daily: 'Daily', weekdays: 'Every weekday', weekly: 'Every week', monthly: 'Monthly', custom: 'Custom' };
+var DOW_SHORT = { 0: 'Sun', 1: 'Mon', 2: 'Tue', 3: 'Wed', 4: 'Thu', 5: 'Fri', 6: 'Sat' };
+// Human label for an event's repeat rule (lists the days for a custom rule)
+function repeatLabel(ev) {
+    if (ev.repeat === 'custom') {
+        var order = [1, 2, 3, 4, 5, 6, 0];
+        var sel = order.filter(function(d) { return (ev.days || []).indexOf(d) >= 0; });
+        return sel.length ? 'Every ' + sel.map(function(d) { return DOW_SHORT[d]; }).join(', ') : 'Custom';
+    }
+    return REPEAT_LABELS[ev.repeat] || '—';
+}
+
+// ========== Calendar: view switching ==========
+function openCalendar() {
+    document.getElementById('calendarView').classList.remove('hidden');
+    renderCalendar();
+}
+function openCalendarFromPlanner() {
+    if (!state.savedRoutes.length) { showToast('Save a route first to schedule it'); return; }
+    openCalendar();
+}
+function openPlannerFromCalendar() {
+    document.getElementById('calendarView').classList.add('hidden');
+    clearAll();
+}
+function calSetView(v) { CAL.view = v; renderCalendar(); }
+function calToday() { CAL.anchor = startOfDay(new Date()); renderCalendar(); }
+function calNav(dir) {
+    if (CAL.view === 'day') CAL.anchor = addDays(CAL.anchor, dir);
+    else if (CAL.view === 'week') CAL.anchor = addDays(CAL.anchor, 7 * dir);
+    else CAL.anchor = addMonths(CAL.anchor, dir);
+    renderCalendar();
+}
+
+// ========== Calendar: recurrence expansion ==========
+function occursOn(ev, day) {
+    var base = startOfDay(ev.start);
+    var k = dayKey(day);
+    if (ev.exDates && ev.exDates.indexOf(k) >= 0) return false; // this instance was split off / removed
+    if (ev.untilKey && k >= ev.untilKey) return false;          // series was split here — stops before this date
+    var after = day.getTime() >= base.getTime();
+    if (!after && !sameDay(day, base)) return false;
+    switch (ev.repeat) {
+        case 'none': return sameDay(day, base);
+        case 'daily': return after;
+        case 'weekdays': { var wd = day.getDay(); return after && wd >= 1 && wd <= 5; }
+        case 'weekly': return after && day.getDay() === ev.start.getDay();
+        case 'monthly': return after && day.getDate() === ev.start.getDate();
+        case 'custom': return after && !!ev.days && ev.days.indexOf(day.getDay()) >= 0;
+    }
+    return false;
+}
+function expandDay(day) {
+    var ds = startOfDay(day);
+    var occs = [];
+    CAL.events.forEach(function(ev) {
+        if (occursOn(ev, ds)) {
+            var start = new Date(ds); start.setHours(ev.start.getHours(), ev.start.getMinutes(), 0, 0);
+            var end = new Date(start.getTime() + ev.durationMin * 60000);
+            occs.push({ ev: ev, start: start, end: end });
+        }
+    });
+    return occs;
+}
+
+// ========== Calendar: render ==========
+function renderCalendar() {
+    document.querySelectorAll('.cal-view-btn').forEach(function(b) { b.classList.toggle('active', b.dataset.view === CAL.view); });
+    var label = document.getElementById('calPeriodLabel');
+    var body = document.getElementById('calBody');
+    body.replaceChildren();
+    if (CAL.view === 'day') {
+        label.textContent = WD[(CAL.anchor.getDay() + 6) % 7] + ', ' + MONTHS[CAL.anchor.getMonth()] + ' ' + CAL.anchor.getDate() + ', ' + CAL.anchor.getFullYear();
+        body.appendChild(buildTimeGrid([CAL.anchor]));
+    } else if (CAL.view === 'week') {
+        var ws = startOfWeek(CAL.anchor); var days = [];
+        for (var i = 0; i < 7; i++) days.push(addDays(ws, i));
+        label.textContent = weekLabel(days);
+        body.appendChild(buildTimeGrid(days));
+    } else {
+        label.textContent = MONTHS[CAL.anchor.getMonth()] + ' ' + CAL.anchor.getFullYear();
+        body.appendChild(buildMonthGrid());
+    }
+}
+function weekLabel(days) {
+    var a = days[0], b = days[6];
+    if (a.getMonth() === b.getMonth()) return MONTHS[a.getMonth()] + ' ' + a.getDate() + ' – ' + b.getDate() + ', ' + a.getFullYear();
+    return MONTHS[a.getMonth()] + ' ' + a.getDate() + ' – ' + MONTHS[b.getMonth()] + ' ' + b.getDate() + ', ' + b.getFullYear();
+}
+
+// 12-hour clock label, e.g. "1:00 PM" (MUI-style time gutter)
+function hourLabel12(h) {
+    var ampm = h < 12 ? 'AM' : 'PM';
+    var hr = h % 12; if (hr === 0) hr = 12;
+    return hr + ':00 ' + ampm;
+}
+
+function buildTimeGrid(days) {
+    var now = new Date();
+    // One scroll container holds BOTH the header and the grid so they share the exact same
+    // content width. (A header outside the scroll area is a scrollbar-width wider than the
+    // scrolled body, which pushes the columns out of alignment across the week.)
+    var scroll = createEl('div', { className: 'cal-scroll h-full overflow-y-auto bg-white' });
+
+    // Header row — sticky so it stays visible while the grid scrolls beneath it
+    var header = createEl('div', { className: 'flex sticky top-0 z-[5] bg-white border-b border-border' });
+    header.appendChild(createEl('div', { className: 'w-14 shrink-0 bg-white' }));
+    days.forEach(function(d) {
+        var isToday = sameDay(d, now);
+        var isWeekend = d.getDay() === 0 || d.getDay() === 6;
+        var cell = createEl('div', { className: 'flex-1 flex flex-col items-center py-1.5 border-l border-border' + (isWeekend ? ' bg-[#fafafa]' : '') });
+        cell.appendChild(createEl('div', { className: 'text-[11px] uppercase tracking-wide ' + (isToday ? 'font-semibold' : 'text-muted-foreground'), style: isToday ? 'color:#4355f9' : '', textContent: WD[(d.getDay() + 6) % 7] }));
+        if (isToday) {
+            cell.appendChild(createEl('div', { className: 'cal-today-badge text-lg font-normal mt-0.5', textContent: String(d.getDate()) }));
+        } else {
+            cell.appendChild(createEl('div', { className: 'text-lg font-normal mt-0.5 text-foreground', textContent: String(d.getDate()) }));
+        }
+        header.appendChild(cell);
+    });
+    scroll.appendChild(header);
+
+    // Time grid
+    var grid = createEl('div', { className: 'flex' });
+
+    var gutter = createEl('div', { className: 'w-14 shrink-0' });
+    for (var h = 0; h < 24; h++) {
+        var g = createEl('div', { className: 'cal-hour relative' });
+        if (h > 0) g.appendChild(createEl('div', { className: 'absolute -top-1.5 right-1.5 text-[10px] text-muted-foreground', textContent: hourLabel12(h) }));
+        gutter.appendChild(g);
+    }
+    grid.appendChild(gutter);
+
+    days.forEach(function(d) {
+        var isWeekend = d.getDay() === 0 || d.getDay() === 6;
+        var col = createEl('div', { className: 'cal-grid-col flex-1 border-l border-border' + (isWeekend ? ' bg-[#fafafa]' : '') });
+        // Two clickable half-hour slots per hour; click snaps exactly to :00 or :30
+        for (var h = 0; h < 24; h++) {
+            for (var half = 0; half < 2; half++) {
+                var minute = half * 30;
+                var borderCls = half === 0 ? 'border-t border-border' : 'border-t border-border/40';
+                var cell = createEl('div', { className: 'cal-slot cal-halfhour ' + borderCls });
+                (function(day, hour, min, cellEl) {
+                    cellEl.addEventListener('click', function() {
+                        var start = new Date(day); start.setHours(hour, min, 0, 0);
+                        openEventDialog(start);
+                    });
+                })(d, h, minute, cell);
+                col.appendChild(cell);
+            }
+        }
+        if (sameDay(d, now)) {
+            var line = createEl('div', { className: 'cal-now-line' });
+            line.style.top = ((now.getHours() * 60 + now.getMinutes()) / 60 * CAL.hourHeight) + 'px';
+            col.appendChild(line);
+        }
+        layoutDayEvents(col, d);
+        grid.appendChild(col);
+    });
+
+    scroll.appendChild(grid);
+    requestAnimationFrame(function() { scroll.scrollTop = 6.5 * CAL.hourHeight; });
+    return scroll;
+}
+
+// Position events in a day column, splitting width for overlaps
+// The per-route color tint for an event (falls back to the first tint)
+function eventTint(ev) {
+    var route = state.savedRoutes.find(function(r) { return r.id === ev.routeId; });
+    return (route && route.tint) || routeTints[0];
+}
+
+// "First → Last" for an event, swapped when the route runs in reverse
+function eventEndpoints(ev) {
+    var route = state.savedRoutes.find(function(r) { return r.id === ev.routeId; });
+    if (!route || !route.waypoints || route.waypoints.length < 2) return null;
+    var first = route.waypoints[0].name;
+    var last = route.waypoints[route.waypoints.length - 1].name;
+    return ev.direction === 'reverse' ? (last + ' → ' + first) : (first + ' → ' + last);
+}
+
+function layoutDayEvents(col, day) {
+    var dayStart = startOfDay(day);
+    var occs = expandDay(day);
+    if (!occs.length) return;
+    occs.sort(function(a, b) { return a.start - b.start; });
+
+    // Group into clusters of overlapping events, then assign lanes within each cluster
+    var clusters = [], cur = [], curEnd = -Infinity;
+    occs.forEach(function(o) {
+        if (cur.length && o.start.getTime() >= curEnd) { clusters.push(cur); cur = []; curEnd = -Infinity; }
+        cur.push(o); curEnd = Math.max(curEnd, o.end.getTime());
+    });
+    if (cur.length) clusters.push(cur);
+    clusters.forEach(function(cluster) {
+        var laneEnd = [];
+        cluster.forEach(function(o) {
+            var lane = -1;
+            for (var i = 0; i < laneEnd.length; i++) { if (o.start.getTime() >= laneEnd[i]) { lane = i; break; } }
+            if (lane === -1) { lane = laneEnd.length; laneEnd.push(0); }
+            o.lane = lane; laneEnd[lane] = o.end.getTime();
+        });
+        cluster.forEach(function(o) { o.cols = laneEnd.length; });
+    });
+
+    occs.forEach(function(o) {
+        var startMin = Math.max(0, (o.start - dayStart) / 60000);
+        var endMin = Math.min(24 * 60, (o.end - dayStart) / 60000);
+        var top = startMin / 60 * CAL.hourHeight;
+        var height = Math.max(20, (endMin - startMin) / 60 * CAL.hourHeight);
+        // Keep a clickable strip on the right of the row so you can add another route at the same time.
+        // Day view leaves boxes much narrower; week view just leaves a small gap (columns are already narrow).
+        var regionPct = (CAL.view === 'day') ? 45 : (CAL.view === 'week') ? 85 : 100;
+        var widthPct = regionPct / o.cols;
+        var tint = eventTint(o.ev);
+        var el = createEl('div', { className: 'cal-event' });
+        el.style.top = top + 'px';
+        el.style.height = height + 'px';
+        el.style.left = 'calc(' + (o.lane * widthPct) + '% + 2px)';
+        el.style.width = 'calc(' + widthPct + '% - 4px)';
+        el.style.background = tint.bg;
+        el.style.borderColor = tint.border;
+        el.appendChild(createEl('div', { className: 'font-semibold truncate', textContent: o.ev.title }));
+        var ep = eventEndpoints(o.ev);
+        if (ep) el.appendChild(createEl('div', { className: 'truncate text-slate-600', textContent: ep }));
+        el.appendChild(createEl('div', { className: 'truncate text-slate-500', textContent: fmtTime(o.start) + ' – ' + fmtTime(o.end) }));
+        el.addEventListener('click', function(e) { e.stopPropagation(); openEventDetails(o); });
+        col.appendChild(el);
+    });
+}
+
+function buildMonthGrid() {
+    var now = startOfDay(new Date());
+    var wrap = createEl('div', { className: 'flex flex-col h-full' });
+    var head = createEl('div', { className: 'grid grid-cols-7 border-b border-border bg-white shrink-0' });
+    WD.forEach(function(w) { head.appendChild(createEl('div', { className: 'text-center py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground', textContent: w })); });
+    wrap.appendChild(head);
+
+    var monthStart = new Date(CAL.anchor.getFullYear(), CAL.anchor.getMonth(), 1);
+    var gridStart = startOfWeek(monthStart);
+    var body = createEl('div', { className: 'grid grid-cols-7 flex-1 bg-white', style: 'grid-template-rows: repeat(6, minmax(0, 1fr));' });
+
+    for (var i = 0; i < 42; i++) {
+        (function(idx) {
+            var day = addDays(gridStart, idx);
+            var inMonth = day.getMonth() === CAL.anchor.getMonth();
+            var cell = createEl('div', { className: 'border-b border-l border-border p-1 overflow-hidden cursor-pointer hover:bg-primary/5 transition-colors ' + (inMonth ? '' : 'bg-muted/40') });
+            var isToday = sameDay(day, now);
+            var dateRow = createEl('div', { className: 'flex justify-end' });
+            dateRow.appendChild(createEl('div', { className: 'w-6 h-6 flex items-center justify-center text-xs rounded-full ' + (isToday ? 'font-semibold' : (inMonth ? 'text-foreground' : 'text-muted-foreground')), style: isToday ? 'background:#dfe3fd;color:#4355f9' : '', textContent: String(day.getDate()) }));
+            cell.appendChild(dateRow);
+
+            var occs = expandDay(day).sort(function(a, b) { return a.start - b.start; });
+            occs.slice(0, 3).forEach(function(o) {
+                var ctint = eventTint(o.ev);
+                var chip = createEl('div', { className: 'flex items-center gap-1 px-1.5 py-0.5 mt-0.5 mr-3 rounded text-[10px] text-slate-700 border', style: 'background:' + ctint.bg + ';border-color:' + ctint.border });
+                var ep = eventEndpoints(o.ev);
+                chip.appendChild(createEl('span', { className: 'truncate', textContent: fmtTime(o.start) + ' ' + (ep || o.ev.title) }));
+                chip.addEventListener('click', function(e) { e.stopPropagation(); openEventDetails(o); });
+                cell.appendChild(chip);
+            });
+            if (occs.length > 3) cell.appendChild(createEl('div', { className: 'mt-0.5 text-[10px] text-muted-foreground', textContent: '+' + (occs.length - 3) + ' more' }));
+
+            cell.addEventListener('click', function() { var s = new Date(day); s.setHours(9, 0, 0, 0); openEventDialog(s); });
+            body.appendChild(cell);
+        })(i);
+    }
+    wrap.appendChild(body);
+    return wrap;
+}
+
+// ========== Calendar: schedule dialog ==========
+var evtState = { vehicles: {}, direction: 'forward' };
+var dialogMode = 'create';   // 'create' | 'edit'
+var editCtx = null;          // { ev, occDateKey, occStart } when editing
+var pendingScope = null;     // stashed edit/delete awaiting a recurring-scope choice
+
+function populateRouteOptions(selectedId) {
+    var sel = document.getElementById('evtRoute');
+    sel.replaceChildren();
+    state.savedRoutes.forEach(function(r) {
+        sel.appendChild(createEl('option', { value: r.id, textContent: r.name }));
+    });
+    if (selectedId) sel.value = selectedId;
+}
+
+function openEventDialog(startDate) {
+    if (!state.savedRoutes.length) { showToast('Save a route first to schedule it'); return; }
+    dialogMode = 'create'; editCtx = null;
+    evtState = { vehicles: {}, direction: 'forward', customDays: [] };
+    populateRouteOptions();
+    document.getElementById('evtDate').value = toDateInput(startDate);
+    document.getElementById('evtStart').value = fmtTime(startDate);
+    document.getElementById('evtRepeat').value = 'none';
+    onRepeatChange();
+    document.querySelectorAll('#evtDirectionToggle .toggle-option').forEach(function(b) { b.classList.toggle('active', b.dataset.value === 'forward'); });
+    document.getElementById('evtDialogTitle').textContent = 'Schedule route';
+    document.getElementById('evtSubmitLabel').textContent = 'Schedule';
+    resetEvtVehCombo();
+    updateEventEnd();
+    document.getElementById('eventDialog').classList.remove('hidden');
+}
+
+function openEditDialog(occ) {
+    if (!occ || !occ.ev) return;
+    var ev = occ.ev;
+    dialogMode = 'edit';
+    editCtx = { ev: ev, occDateKey: dayKey(occ.start), occStart: occ.start };
+    populateRouteOptions(ev.routeId);
+    // Prefill from the clicked occurrence (its own date/time), not the series' first date
+    document.getElementById('evtDate').value = toDateInput(occ.start);
+    document.getElementById('evtStart').value = fmtTime(occ.start);
+    document.getElementById('evtRepeat').value = ev.repeat;
+    evtState = { vehicles: {}, direction: ev.direction || 'forward', customDays: (ev.days || []).slice() };
+    (ev.vehicles || []).forEach(function(v) { evtState.vehicles[v.id] = true; });
+    document.querySelectorAll('#evtDirectionToggle .toggle-option').forEach(function(b) { b.classList.toggle('active', b.dataset.value === evtState.direction); });
+    onRepeatChange();
+    document.getElementById('evtDialogTitle').textContent = 'Edit route';
+    document.getElementById('evtSubmitLabel').textContent = 'Save changes';
+    resetEvtVehCombo();
+    updateEventEnd();
+    document.getElementById('eventDialog').classList.remove('hidden');
+}
+
+function closeEventDialog() { document.getElementById('eventDialog').classList.add('hidden'); }
+
+// ---- Custom repeat: day-of-week picker ----
+function onRepeatChange() {
+    var rep = document.getElementById('evtRepeat').value;
+    document.getElementById('evtCustomDays').classList.toggle('hidden', rep !== 'custom');
+    if (rep === 'custom' && (!evtState.customDays || !evtState.customDays.length)) {
+        var s = getDialogStart();
+        evtState.customDays = [s ? s.getDay() : 1]; // default to the start day's weekday
+    }
+    renderEvtDays();
+}
+
+function toggleEvtDay(btn) {
+    var dow = parseInt(btn.dataset.dow, 10);
+    if (!evtState.customDays) evtState.customDays = [];
+    var i = evtState.customDays.indexOf(dow);
+    if (i >= 0) evtState.customDays.splice(i, 1); else evtState.customDays.push(dow);
+    btn.classList.toggle('active');
+}
+
+function renderEvtDays() {
+    var days = evtState.customDays || [];
+    document.querySelectorAll('#evtDaysToggle .evt-day-btn').forEach(function(b) {
+        b.classList.toggle('active', days.indexOf(parseInt(b.dataset.dow, 10)) >= 0);
+    });
+}
+
+function setEvtDirection(btn) {
+    document.querySelectorAll('#evtDirectionToggle .toggle-option').forEach(function(b) { b.classList.remove('active'); });
+    btn.classList.add('active');
+    evtState.direction = btn.dataset.value;
+}
+
+// ---- Vehicles multi-select combobox ----
+var VEH_LIMIT = 6; // chips shown before collapsing to "+N" (all shown while the dropdown is open)
+
+function evtVehDropdownOpen() { return !document.getElementById('evtVehDropdown').classList.contains('hidden'); }
+
+function resetEvtVehCombo() {
+    document.getElementById('evtVehDropdown').classList.add('hidden');
+    document.getElementById('evtVehChevron').style.transform = '';
+    var s = document.getElementById('evtVehSearch'); if (s) s.value = '';
+    renderEvtVehChips();
+}
+
+// Anchor the (fixed-position) dropdown to the field so it can overflow the dialog like a native select
+function positionEvtVehDropdown() {
+    var r = document.getElementById('evtVehCombo').getBoundingClientRect();
+    var dd = document.getElementById('evtVehDropdown');
+    dd.style.left = r.left + 'px';
+    dd.style.top = (r.bottom + 4) + 'px';
+    dd.style.width = r.width + 'px';
+}
+
+function openEvtVehDropdown() {
+    if (evtVehDropdownOpen()) return;
+    document.getElementById('evtVehDropdown').classList.remove('hidden');
+    positionEvtVehDropdown();
+    document.getElementById('evtVehChevron').style.transform = 'rotate(180deg)';
+    renderEvtVehDropdown();
+    renderEvtVehChips();
+    var s = document.getElementById('evtVehSearch'); if (s) { s.value = ''; s.focus(); }
+}
+
+function closeEvtVehDropdown() {
+    if (!evtVehDropdownOpen()) return;
+    document.getElementById('evtVehDropdown').classList.add('hidden');
+    document.getElementById('evtVehChevron').style.transform = '';
+    renderEvtVehChips();
+}
+
+function toggleEvtVehDropdown(e) {
+    if (e) e.stopPropagation();
+    if (evtVehDropdownOpen()) closeEvtVehDropdown(); else openEvtVehDropdown();
+}
+
+function renderEvtVehChips() {
+    var box = document.getElementById('evtVehChips');
+    box.replaceChildren();
+    var ids = Object.keys(evtState.vehicles);
+    var clearBtn = document.getElementById('evtVehClearBtn');
+    clearBtn.classList.toggle('hidden', ids.length === 0);
+    clearBtn.classList.toggle('flex', ids.length > 0);
+
+    if (ids.length === 0) {
+        box.appendChild(createEl('span', { className: 'text-sm text-muted-foreground/70 py-1', textContent: 'Select vehicles' }));
+        return;
+    }
+
+    var shown = evtVehDropdownOpen() ? ids : ids.slice(0, VEH_LIMIT);
+    shown.forEach(function(id) {
+        var v = availableVehicles.find(function(x) { return x.id === id; });
+        if (!v) return;
+        var chip = createEl('span', { className: 'inline-flex items-center gap-1 h-7 pl-2.5 pr-1 rounded-full bg-[#eceef3] text-sm text-foreground' });
+        chip.appendChild(createEl('span', { textContent: v.name }));
+        var x = createEl('button', { type: 'button', className: 'text-[#9aa1ad] hover:text-[#5b616e] flex items-center' });
+        x.appendChild(createEl('i', { className: 'fas fa-circle-xmark text-[15px]' }));
+        x.addEventListener('click', (function(vid) { return function(e) { e.stopPropagation(); removeEvtVehicle(vid); }; })(id));
+        chip.appendChild(x);
+        box.appendChild(chip);
+    });
+    if (!evtVehDropdownOpen() && ids.length > VEH_LIMIT) {
+        box.appendChild(createEl('span', { className: 'text-sm text-muted-foreground px-1', textContent: '+' + (ids.length - VEH_LIMIT) }));
+    }
+    if (evtVehDropdownOpen()) positionEvtVehDropdown(); // field height may have changed
+}
+
+function renderEvtVehDropdown() {
+    var list = document.getElementById('evtVehList');
+    list.replaceChildren();
+    var q = (document.getElementById('evtVehSearch').value || '').toLowerCase().trim();
+    var iconMap = { car: 'fa-car', bus: 'fa-bus', trolley: 'fa-bus', minibus: 'fa-van-shuttle' };
+    var typeLabels = { car: 'Car', bus: 'Bus', trolley: 'Trolleybus', minibus: 'Minibus' };
+    var filtered = availableVehicles.filter(function(v) {
+        return !q || v.name.toLowerCase().indexOf(q) >= 0 || typeLabels[v.type].toLowerCase().indexOf(q) >= 0;
+    });
+    if (filtered.length === 0) {
+        list.appendChild(createEl('div', { className: 'px-3 py-2 text-xs text-muted-foreground', textContent: 'No vehicles found' }));
+        return;
+    }
+    filtered.forEach(function(v) {
+        var sel = !!evtState.vehicles[v.id];
+        var item = createEl('div', { className: 'flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-[#f4f6f9] ' + (sel ? 'bg-[#eef1fe]' : '') });
+        item.appendChild(createEl('i', { className: 'fas ' + (iconMap[v.type] || 'fa-car') + ' text-muted-foreground text-[11px] w-4 text-center' }));
+        item.appendChild(createEl('span', { className: 'flex-1 text-foreground', textContent: v.name }));
+        if (sel) item.appendChild(createEl('i', { className: 'fas fa-check text-[11px]', style: 'color:#4355f9' }));
+        item.addEventListener('click', (function(vid) { return function(e) { e.stopPropagation(); toggleEvtVehicle(vid); }; })(v.id));
+        list.appendChild(item);
+    });
+}
+
+function toggleEvtVehicle(id) {
+    if (evtState.vehicles[id]) delete evtState.vehicles[id]; else evtState.vehicles[id] = true;
+    renderEvtVehChips();
+    renderEvtVehDropdown();
+}
+
+function removeEvtVehicle(id) {
+    delete evtState.vehicles[id];
+    renderEvtVehChips();
+    if (evtVehDropdownOpen()) renderEvtVehDropdown();
+}
+
+function clearEvtVehicles(e) {
+    if (e) e.stopPropagation();
+    evtState.vehicles = {};
+    renderEvtVehChips();
+    if (evtVehDropdownOpen()) renderEvtVehDropdown();
+}
+
+// Close the dropdown when clicking outside the combobox
+document.addEventListener('click', function(e) {
+    var combo = document.getElementById('evtVehCombo');
+    if (combo && !combo.contains(e.target)) closeEvtVehDropdown();
+});
+// Keep the fixed dropdown anchored to the field while scrolling/resizing
+window.addEventListener('scroll', function() { if (evtVehDropdownOpen()) positionEvtVehDropdown(); }, true);
+window.addEventListener('resize', function() { if (evtVehDropdownOpen()) positionEvtVehDropdown(); });
+
+function getDialogStart() {
+    var dv = document.getElementById('evtDate').value;
+    var tv = document.getElementById('evtStart').value;
+    if (!dv || !tv) return null;
+    var dp = dv.split('-'), tp = tv.split(':');
+    return new Date(parseInt(dp[0]), parseInt(dp[1]) - 1, parseInt(dp[2]), parseInt(tp[0]), parseInt(tp[1]), 0, 0);
+}
+function selectedRoute() {
+    var id = document.getElementById('evtRoute').value;
+    return state.savedRoutes.find(function(r) { return r.id === id; });
+}
+function updateEventEnd() {
+    var r = selectedRoute(), s = getDialogStart();
+    var el = document.getElementById('evtEnd');
+    if (!r || !s) { el.textContent = '—'; return; }
+    var end = new Date(s.getTime() + r.durationMin * 60000);
+    var label = fmtTime(s) + ' → ' + fmtTime(end);
+    if (!sameDay(end, s)) label += ' (+1d)';
+    el.textContent = label + '  ·  ' + formatDuration(r.durationMin);
+}
+
+// Read the dialog fields into a plain values object
+function readDialogValues() {
+    var r = selectedRoute(), s = getDialogStart();
+    if (!r) { showToast('Pick a route'); return null; }
+    if (!s) { showToast('Pick a date and time'); return null; }
+    var ids = Object.keys(evtState.vehicles);
+    var repeat = document.getElementById('evtRepeat').value;
+    return {
+        routeId: r.id, title: r.name, color: r.color,
+        start: s, durationMin: r.durationMin,
+        direction: evtState.direction,
+        vehicles: ids.map(function(id) { return availableVehicles.find(function(v) { return v.id === id; }); }),
+        repeat: repeat,
+        days: repeat === 'custom' ? (evtState.customDays || []).slice() : null,
+    };
+}
+
+// Copy schedule fields onto an event (preserves id / exDates / untilKey)
+function applyValues(ev, v) {
+    ev.routeId = v.routeId; ev.title = v.title; ev.color = v.color;
+    ev.start = v.start; ev.durationMin = v.durationMin;
+    ev.direction = v.direction; ev.vehicles = v.vehicles; ev.repeat = v.repeat;
+    ev.days = v.days || null;
+}
+
+function submitEventDialog() {
+    var v = readDialogValues();
+    if (!v) return;
+    if (v.repeat === 'custom' && (!v.days || !v.days.length)) { showToast('Pick at least one day'); return; }
+
+    if (dialogMode === 'edit' && editCtx) {
+        var ev = editCtx.ev;
+        if (ev.repeat === 'none') {
+            // Single (non-repeating) event — apply the edit directly
+            applyValues(ev, v);
+            closeEventDialog();
+            CAL.anchor = startOfDay(v.start);
+            renderCalendar();
+            showToast('Route updated');
+            return;
+        }
+        // Repeating — ask whether this applies to one instance or this + following
+        closeEventDialog();
+        openScopePrompt('edit', { ev: ev, occDateKey: editCtx.occDateKey, values: v });
+        return;
+    }
+
+    // Create
+    var created = { id: 'e' + (nextEventId++) };
+    applyValues(created, v);
+    CAL.events.push(created);
+    closeEventDialog();
+    CAL.anchor = startOfDay(v.start);
+    renderCalendar();
+    showToast('Scheduled "' + v.title + '"');
+}
+
+function closeRecurScope() { document.getElementById('recurEditScope').classList.add('hidden'); pendingScope = null; }
+
+// Open the recurring-scope prompt for an 'edit' or 'delete' action
+function openScopePrompt(action, ctx) {
+    pendingScope = Object.assign({ action: action }, ctx);
+    var followBtn = document.getElementById('recurScopeFollowBtn');
+    if (action === 'delete') {
+        document.getElementById('recurScopeTitle').textContent = 'Delete repeating route';
+        document.getElementById('recurScopeDesc').textContent = 'This route repeats. Delete:';
+        followBtn.dataset.base = '#fee2e2'; followBtn.dataset.hover = '#fbd0d0';
+        followBtn.style.color = '#dc2626';
+    } else {
+        document.getElementById('recurScopeTitle').textContent = 'Edit repeating route';
+        document.getElementById('recurScopeDesc').textContent = 'This route repeats. Apply your changes to:';
+        followBtn.dataset.base = '#dfe3fd'; followBtn.dataset.hover = '#d2d9fb';
+        followBtn.style.color = '#4355f9';
+    }
+    followBtn.style.background = followBtn.dataset.base;
+    document.getElementById('recurEditScope').classList.remove('hidden');
+}
+
+function applyScope(scope) {
+    if (!pendingScope) return;
+    var ev = pendingScope.ev, occKey = pendingScope.occDateKey;
+
+    if (pendingScope.action === 'delete') {
+        if (scope === 'this') {
+            // Drop just this occurrence from the series
+            if (!ev.exDates) ev.exDates = [];
+            if (ev.exDates.indexOf(occKey) < 0) ev.exDates.push(occKey);
+            showToast('This instance removed');
+        } else {
+            // This and all following
+            if (occKey === dayKey(ev.start)) {
+                CAL.events = CAL.events.filter(function(e) { return e !== ev; }); // whole series
+            } else {
+                ev.untilKey = occKey; // series stops before this date
+            }
+            showToast('This and following removed');
+        }
+        document.getElementById('recurEditScope').classList.add('hidden');
+        pendingScope = null;
+        renderCalendar();
+        return;
+    }
+
+    // Edit
+    var v = pendingScope.values;
+    if (scope === 'this') {
+        // Detach just this occurrence: skip the original date, add a one-off with the edits
+        if (!ev.exDates) ev.exDates = [];
+        if (ev.exDates.indexOf(occKey) < 0) ev.exDates.push(occKey);
+        var single = { id: 'e' + (nextEventId++) };
+        applyValues(single, v);
+        single.repeat = 'none';
+        CAL.events.push(single);
+        showToast('This instance updated');
+    } else {
+        if (occKey === dayKey(ev.start)) {
+            applyValues(ev, v); // clicked the first occurrence -> edit the whole series
+        } else {
+            ev.untilKey = occKey; // split: original stops here, new series carries edits forward
+            var series = { id: 'e' + (nextEventId++) };
+            applyValues(series, v);
+            CAL.events.push(series);
+        }
+        showToast('This and following updated');
+    }
+
+    document.getElementById('recurEditScope').classList.add('hidden');
+    pendingScope = null;
+    CAL.anchor = startOfDay(v.start);
+    renderCalendar();
+}
+
+// ========== Calendar: event details ==========
+var detailsEvent = null;
+var detailsOcc = null;
+function openEventDetails(occ) {
+    detailsEvent = occ.ev;
+    detailsOcc = occ;
+    document.getElementById('evtDetTitle').textContent = occ.ev.title;
+    document.getElementById('evtDetIcon').style.background = occ.ev.color;
+    var body = document.getElementById('evtDetBody');
+    body.replaceChildren();
+    function row(label, val) {
+        return createEl('div', { className: 'flex justify-between gap-3' }, [
+            createEl('span', { className: 'text-xs text-muted-foreground', textContent: label }),
+            createEl('span', { className: 'text-xs font-medium text-foreground text-right', textContent: val }),
+        ]);
+    }
+    body.appendChild(row('Date', WD[(occ.start.getDay() + 6) % 7] + ', ' + MONTHS[occ.start.getMonth()] + ' ' + occ.start.getDate()));
+    body.appendChild(row('Time', fmtTime(occ.start) + ' – ' + fmtTime(occ.end)));
+    body.appendChild(row('Direction', occ.ev.direction === 'reverse' ? 'Reverse' : 'Original'));
+    body.appendChild(row('Vehicles', occ.ev.vehicles.length ? occ.ev.vehicles.map(function(v) { return v.name; }).join(', ') : 'None'));
+    body.appendChild(row('Repeat', repeatLabel(occ.ev)));
+    document.getElementById('eventDetails').classList.remove('hidden');
+}
+function closeEventDetails() { document.getElementById('eventDetails').classList.add('hidden'); detailsEvent = null; detailsOcc = null; }
+function editFromDetails() {
+    var occ = detailsOcc;
+    closeEventDetails();
+    if (occ) openEditDialog(occ);
+}
+function deleteEventFromDetails() {
+    if (!detailsEvent) return;
+    var ev = detailsEvent;
+    if (ev.repeat === 'none') {
+        CAL.events = CAL.events.filter(function(e) { return e !== ev; });
+        closeEventDetails();
+        renderCalendar();
+        showToast('Event removed');
+        return;
+    }
+    // Repeating — ask about scope
+    var occKey = detailsOcc ? dayKey(detailsOcc.start) : dayKey(ev.start);
+    closeEventDetails();
+    openScopePrompt('delete', { ev: ev, occDateKey: occKey });
+}
+
 // ========== Init ==========
 renderWaypoints();
-renderVehicles();
 </script>
 </body>
 </html>
