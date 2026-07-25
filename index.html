@@ -1508,7 +1508,7 @@ function layoutDayEvents(col, day) {
         var nameRow = createEl('div', { className: 'flex items-center gap-1 min-w-0' });
         nameRow.appendChild(createEl('span', { className: 'font-semibold truncate', textContent: o.ev.title }));
         if (o.ev.direction === 'reverse') {
-            nameRow.appendChild(createEl('i', { className: 'fas fa-right-left text-[9px] shrink-0', title: 'Reverse' }));
+            nameRow.appendChild(createEl('i', { className: 'fas fa-reply text-[9px] shrink-0', title: 'Reverse' }));
         }
         el.appendChild(nameRow);
         var ep = eventEndpoints(o.ev);
