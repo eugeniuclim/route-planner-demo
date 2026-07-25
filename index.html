@@ -724,10 +724,12 @@ function buildLegConnector(wp) {
         return function(val) { updateTravelTime(id, val); };
     })(wp.id)));
     travelWrap.appendChild(createEl('span', { className: 'text-[10px] text-muted-foreground', textContent: 'min' }));
-    if (wp.travelTime != null && wp.travelTime >= 60) {
-        travelWrap.appendChild(createEl('span', { className: 'text-[10px] text-muted-foreground/60 whitespace-nowrap', textContent: '(' + formatDuration(wp.travelTime) + ')' }));
-    }
     connector.appendChild(travelWrap);
+
+    // Prominent human-readable estimate on the right (no brackets)
+    if (wp.travelTime != null) {
+        connector.appendChild(createEl('div', { className: 'text-sm font-bold text-foreground whitespace-nowrap shrink-0', textContent: formatDuration(wp.travelTime) }));
+    }
 
     return connector;
 }
